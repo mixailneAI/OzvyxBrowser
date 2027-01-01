@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Статья — OzvyxBrowser</title>
+<link rel="icon" href="/assets/ozvyx-browser.ico">
+<style>
+  :root {
+    --bg1: #23232e; --bg2: #15151b; --bg3: #0e0e12;
+    --fg: #e4e4e7; --muted: #8a8a93; --faint: #92929c;
+    --card: rgba(255,255,255,0.04); --card-hover: rgba(255,255,255,0.07);
+    --border: rgba(255,255,255,0.07); --input: rgba(255,255,255,0.05);
+    --accent: #8b5cf6; --accent2: #06b6d4;
+  }
+  body.light {
+    --bg1: #e9e9f0; --bg2: #f4f4f8; --bg3: #ffffff;
+    --fg: #1c1c22; --muted: #5a5a64; --faint: #65656f;
+    --card: rgba(0,0,0,0.03); --card-hover: rgba(0,0,0,0.05);
+    --border: rgba(0,0,0,0.08); --input: rgba(0,0,0,0.04);
+  }
+  html, body { margin: 0; min-height: 100vh; min-height: 100dvh; }
+  *, *::before, *::after { box-sizing: border-box; }
+  button:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 3px;
+  }
+  body {
+    background: radial-gradient(circle at 50% 0%, var(--bg1), var(--bg2) 55%, var(--bg3));
+    background-attachment: fixed;
+    font-family: 'Segoe UI', sans-serif; color: var(--fg);
+    transition: background .3s, color .3s;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 20px 28px; max-width: 760px; margin: 0 auto;
+    animation: rise .35s cubic-bezier(.2,.8,.2,1) backwards;
+  }
+  .brand {
+    font-size: 22px; font-weight: 700; letter-spacing: -0.5px; cursor: pointer;
+    background: linear-gradient(90deg, #a78bfa, #22d3ee);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .label { font-size: 13px; color: var(--faint); flex: 1; }
+  nav { display: flex; gap: 8px; }
+  nav button {
+    background: var(--input); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 16px; font-size: 14px; cursor: pointer;
+    transition: background .15s, transform .1s;
+  }
+  nav button:hover { background: var(--card-hover); transform: translateY(-1px); }
+  nav button:active { transform: scale(0.97); }
+  main { max-width: 760px; margin: 0 auto; padding: 8px 28px 48px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  article {
+    background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+    padding: 28px 30px; animation: rise .4s ease both;
+  }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff;
+    border-radius: 6px; padding: 3px 10px; margin-bottom: 14px;
+  }
+  h1 { margin: 0 0 16px; font-size: 26px; line-height: 1.3; letter-spacing: -0.5px; }
+  .text { font-size: 16px; line-height: 1.75; color: var(--fg); }
+  .status { color: var(--muted); font-size: 15px; padding: 30px 0; animation: rise .3s ease backwards; }
+  @media (max-width: 600px) {
+    header { padding: 16px; flex-wrap: wrap; }
+    .label { flex: 1 1 100%; }
+    nav { width: 100%; flex-wrap: wrap; }
+    main { padding: 8px 16px 32px; }
+    article { padding: 20px 18px; }
+    h1 { font-size: 22px; }
+    .text { overflow-wrap: anywhere; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *:hover, *:active { transform: none !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+  body.no-anim, body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" id="brand">Ozvyx</div>
+  <div class="label">Собственная база знаний Ozvyx</div>
+  <nav>
+    <button id="back" type="button">Назад</button>
+    <button id="home" type="button">Домой</button>
+  </nav>
+</header>
+<main id="content"><div class="status">Загрузка...</div></main>
+<script>
+  var API = 'http://127.0.0.1:18765';
+  var content = document.getElementById('content');
+
+  document.getElementById('brand').addEventListener('click', function () { location.href = 'start.html'; });
+  document.getElementById('home').addEventListener('click', function () { location.href = 'start.html'; });
+  document.getElementById('back').addEventListener('click', function () { history.back(); });
+
+  function applyTheme(theme) {
+    document.body.classList.toggle('light', theme === 'light');
+  }
+
+  var id = new URLSearchParams(location.search).get('id') || '';
+  fetch(API + '/api/article?id=' + encodeURIComponent(id)).then(function (r) {
+    if (!r.ok) throw new Error('not found');
+    return r.json();
+  }).then(function (article) {
+    document.title = article.title + ' — OzvyxBrowser';
+    content.innerHTML = '';
+    var art = document.createElement('article');
+    var badge = document.createElement('div');
+    badge.className = 'badge';
+    badge.textContent = 'OZVYX';
+    var h1 = document.createElement('h1');
+    h1.textContent = article.title;
+    var p = document.createElement('p');
+    p.className = 'text';
+    p.textContent = article.text;
+    art.appendChild(badge);
+    art.appendChild(h1);
+    art.appendChild(p);
+    content.appendChild(art);
+  }).catch(function () {
+    content.innerHTML = '<div class="status">Статья не найдена</div>';
+  });
+
+  fetch(API + '/api/settings').then(function (r) { return r.json(); }).then(function (s) {
+    applyTheme(s.theme);
+    document.body.classList.toggle('no-anim', !s.animations);
+    if (typeof s.accent === 'string' && /^#[0-9a-f]{6}$/i.test(s.accent)) {
+      document.documentElement.style.setProperty('--accent', s.accent);
+    }
+  }).catch(function () {});
+</script>
+</body>
+</html>

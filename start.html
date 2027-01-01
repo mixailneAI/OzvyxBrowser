@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OzvyxBrowser</title>
+<link rel="icon" href="/assets/ozvyx-browser.ico">
+<style>
+  #ozvyx-root {
+    --bg1: #23232e; --bg2: #15151b; --bg3: #0e0e12;
+    --fg: #fff; --muted: #8a8a93; --faint: #92929c;
+    --glass: rgba(255,255,255,0.06); --glass-strong: rgba(255,255,255,0.09);
+    --glass-border: rgba(255,255,255,0.14);
+    --input-bg: rgba(255,255,255,0.05); --input-border: rgba(255,255,255,0.12);
+    --suggestion-bg: #202027; --orb3: #ec4899;
+    --accent: #8b5cf6; --accent2: #06b6d4;
+    --shadow: 0 18px 50px rgba(0,0,0,0.45);
+    --space-sm: 10px; --space-md: 14px; --space-lg: 20px; --space-xl: 48px;
+    --input-h: 54px; --modal-input-h: 44px; --card-gap: 22px;
+    --z-drop: 100; --z-modal: 200; --z-top: 300;
+    position: relative; isolation: isolate; width: 100%;
+    min-height: 100vh; min-height: 100dvh; overflow-x: hidden;
+    color: var(--fg); background: radial-gradient(circle at 50% 25%, var(--bg1) 0%, var(--bg2) 55%, var(--bg3) 100%);
+    font-family: 'Segoe UI', sans-serif; transition: color .2s ease;
+  }
+  #ozvyx-root.light {
+    --bg1: #e9e9f0; --bg2: #f4f4f8; --bg3: #ffffff;
+    --fg: #1c1c22; --muted: #5a5a64; --faint: #65656f;
+    --glass: rgba(255,255,255,0.55); --glass-strong: rgba(255,255,255,0.75);
+    --glass-border: rgba(0,0,0,0.10);
+    --input-bg: rgba(0,0,0,0.04); --input-border: rgba(0,0,0,0.12);
+    --suggestion-bg: #ffffff; --shadow: 0 18px 50px rgba(0,0,0,0.18);
+  }
+  html, body { margin: 0; min-height: 100%; }
+  body { overflow-x: hidden; overflow-y: auto; }
+  #ozvyx-root *, #ozvyx-root *::before, #ozvyx-root *::after { box-sizing: border-box; }
+  #ozvyx-root, #ozvyx-root .suggestions, #ozvyx-root .modal .notes {
+    scrollbar-width: thin; scrollbar-color: var(--accent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent;
+  }
+  #ozvyx-root ::-webkit-scrollbar { width: 10px; height: 10px; }
+  #ozvyx-root ::-webkit-scrollbar-track { background: transparent; }
+  #ozvyx-root ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    border: 2px solid transparent; border-radius: 999px; background-clip: padding-box;
+  }
+
+  #ozvyx-root .oz-aurora { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  #ozvyx-root .oz-orb { position: absolute; border-radius: 50%; opacity: .22; will-change: transform; }
+  #ozvyx-root .oz-orb-1 { width: 520px; height: 520px; top: -140px; left: -120px; background: radial-gradient(circle, var(--accent), transparent 70%); animation: ozvyx-drift-one 18s ease-in-out infinite alternate; }
+  #ozvyx-root .oz-orb-2 { width: 460px; height: 460px; right: -110px; bottom: -160px; background: radial-gradient(circle, var(--accent2), transparent 70%); animation: ozvyx-drift-two 22s ease-in-out infinite alternate; }
+  #ozvyx-root .oz-orb-3 { width: 380px; height: 380px; top: 40%; left: 55%; background: radial-gradient(circle, var(--orb3), transparent 70%); animation: ozvyx-drift-three 26s ease-in-out infinite alternate; }
+  @keyframes ozvyx-drift-one { from { transform: translate3d(0,0,0) scale(1); } to { transform: translate3d(130px,90px,0) scale(1.12); } }
+  @keyframes ozvyx-drift-two { from { transform: translate3d(0,0,0) scale(1.08); } to { transform: translate3d(-110px,-70px,0) scale(1); } }
+  @keyframes ozvyx-drift-three { from { transform: translate3d(0,0,0) scale(1); } to { transform: translate3d(-140px,110px,0) scale(1.18); } }
+  @keyframes ozvyx-card-in { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes ozvyx-tile-in { from { opacity: 0; transform: translateY(14px) scale(.94); } to { opacity: 1; transform: none; } }
+  @keyframes ozvyx-drop-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+
+  #ozvyx-start {
+    position: relative; z-index: 1; width: 100%; min-height: 100vh; min-height: 100dvh;
+    margin: 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: var(--card-gap);
+    padding: var(--space-lg) var(--space-lg) var(--space-xl);
+  }
+  #ozvyx-root .card { position: relative; z-index: 1; margin: 0 auto; width: min(640px,92vw); display: flex; flex-direction: column; align-items: center; animation: ozvyx-card-in .55s cubic-bezier(.2,.8,.2,1) backwards; }
+  #ozvyx-root form { display: flex; gap: var(--space-sm); width: 100%; position: relative; margin-top: var(--space-sm); }
+  #ozvyx-root input {
+    flex: 1; height: var(--input-h); min-width: 0; background: var(--input-bg); color: var(--fg);
+    border: 1px solid var(--input-border); border-radius: 14px; padding: 0 18px;
+    font-size: 17px; outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  #ozvyx-root input::placeholder { color: var(--faint); }
+  #ozvyx-root input:hover { border-color: var(--muted); }
+  #ozvyx-root input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  #ozvyx-root :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  #ozvyx-root form button[type="submit"] {
+    height: var(--input-h); padding: 0 28px; background: linear-gradient(135deg,var(--accent),var(--accent2));
+    color: #fff; border: none; border-radius: 14px; font-size: 16px; font-weight: 600; cursor: pointer;
+    transition: filter .15s, transform .1s, box-shadow .15s; box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  #ozvyx-root form button[type="submit"]:hover { filter: brightness(1.12); box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 50%, transparent); }
+  #ozvyx-root form button[type="submit"]:active { transform: scale(.97); }
+  #ozvyx-root form button[type="submit"].icon-btn {
+    width: var(--input-h); min-width: var(--input-h); padding: 0;
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  }
+  #ozvyx-root form button[type="submit"].icon-btn svg { width: 22px; height: 22px; }
+
+  #ozvyx-root .suggestions {
+    position: fixed; top: 0; left: 0; display: none; z-index: var(--z-drop);
+    background: var(--suggestion-bg); border: 1px solid var(--glass-border); border-radius: 14px;
+    box-shadow: var(--shadow); overflow-y: auto; max-height: 280px;
+    animation: ozvyx-drop-in .18s ease backwards;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); will-change: transform, opacity;
+  }
+  #ozvyx-root .suggestions .item { padding: 10px 14px; cursor: pointer; color: var(--fg); font-size: 14px; display: flex; align-items: baseline; gap: 8px; }
+  #ozvyx-root .suggestions .item:hover, #ozvyx-root .suggestions .item.active { background: var(--input-bg); }
+  #ozvyx-root .suggestions .item .surl { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #ozvyx-root .suggestions .item.error { cursor: default; color: var(--muted); }
+  #ozvyx-root .suggestions .item.error:hover { background: transparent; }
+
+  #ozvyx-root .tiles { position: relative; z-index: 1; display: flex; gap: var(--space-md); flex-wrap: wrap; justify-content: center; }
+  #ozvyx-root .tile {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    width: 96px; padding: 16px 10px 12px; background: var(--glass); border: 1px solid var(--glass-border);
+    border-radius: 18px; color: var(--fg); text-decoration: none; font-size: 13px; cursor: pointer;
+    animation: ozvyx-tile-in .42s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 45ms);
+    transition: transform .15s, opacity .15s, background .15s, border-color .15s; will-change: transform;
+  }
+  #ozvyx-root .tile:hover { transform: translateY(-4px); background: var(--glass-strong); border-color: var(--accent); }
+  #ozvyx-root .tile.removing { transform: scale(.8); opacity: 0; }
+  #ozvyx-root .tile svg { width: 26px; height: 26px; color: var(--accent2); }
+  #ozvyx-root .tile img.tic { width: 32px; height: 32px; border-radius: 8px; display: block; }
+  #ozvyx-root .tile .remove {
+    position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; padding: 0;
+    display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.35);
+    color: #fff; border: none; border-radius: 50%; font-size: 13px; line-height: 1; cursor: pointer;
+    opacity: 0; pointer-events: none; transition: opacity .15s,background .15s;
+  }
+  #ozvyx-root .tile:hover .remove, #ozvyx-root .tile:focus-within .remove, #ozvyx-root .tile .remove:focus-visible { opacity: 1; pointer-events: auto; }
+  #ozvyx-root .tile .remove:hover { background: rgba(239,68,68,0.85); }
+  #ozvyx-root .tile.add { border-style: dashed; color: var(--muted); }
+  #ozvyx-root .tile.add:hover { color: var(--fg); }
+
+  #ozvyx-root .oz-overlay {
+    position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.45); opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .2s ease, visibility 0s linear .2s;
+  }
+  #ozvyx-root .oz-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .2s ease, visibility 0s; }
+  #ozvyx-root .modal {
+    position: relative; z-index: var(--z-top); display: flex; flex-direction: column; gap: 14px;
+    width: min(440px,90vw); padding: 28px 32px; background: var(--glass-strong);
+    border: 1px solid var(--glass-border); border-radius: 22px; box-shadow: var(--shadow);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    opacity: 0; transform: scale(.95); transition: opacity .2s ease, transform .2s ease;
+  }
+  #ozvyx-root .oz-overlay.open .modal { opacity: 1; transform: scale(1); }
+  #ozvyx-root .modal input { flex: none; width: 100%; height: var(--modal-input-h); }
+  #ozvyx-root .modal h2 { margin: 0; font-size: 21px; }
+  #ozvyx-root .modal .notes { color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; max-height: 140px; overflow-y: auto; }
+  #ozvyx-root .modal .actions { display: flex; gap: var(--space-sm); justify-content: flex-end; margin-top: 4px; }
+  #ozvyx-root .modal button { height: 42px; padding: 0 22px; border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; border: 1px solid var(--input-border); transition: filter .15s, transform .1s; }
+  #ozvyx-root .modal button.primary { background: linear-gradient(135deg,var(--accent),var(--accent2)); color: #fff; border: none; }
+  #ozvyx-root .modal button.primary:hover { filter: brightness(1.12); }
+  #ozvyx-root .modal button.ghost { background: var(--input-bg); color: var(--fg); }
+  #ozvyx-root .modal button.ghost:hover { background: var(--glass-strong); }
+  #ozvyx-root .modal button:active { transform: scale(.97); }
+
+  @media (max-width: 600px) {
+    #ozvyx-start { padding: 16px 14px 32px; }
+    #ozvyx-root .card { width: 100%; }
+    #ozvyx-root form { gap: 8px; }
+    #ozvyx-root input { padding: 0 14px; font-size: 16px; }
+    #ozvyx-root form button[type="submit"] { padding: 0 18px; }
+    #ozvyx-root .suggestions { max-height: 50vh; }
+    #ozvyx-root .tiles { display: grid; grid-template-columns: repeat(auto-fit,minmax(88px,1fr)); gap: 10px; width: 100%; }
+    #ozvyx-root .tile { width: auto; min-width: 0; }
+    #ozvyx-root .modal { padding: 22px 20px; }
+    #ozvyx-root .modal .actions { flex-wrap: wrap; }
+  }
+  @media (hover: none) {
+    #ozvyx-root .tile .remove { opacity: 1; pointer-events: auto; }
+  }
+
+  #ozvyx-root.no-anim, #ozvyx-root.no-anim *, #ozvyx-root.no-anim *::before, #ozvyx-root.no-anim *::after {
+    animation: none !important; transition: none !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *:hover, *:active { transform: none !important; }
+    #ozvyx-root, #ozvyx-root *, #ozvyx-root *::before, #ozvyx-root *::after {
+      animation: none !important; transition: none !important; scroll-behavior: auto !important;
+    }
+  }
+
+</style>
+</head>
+<body>
+<div id="ozvyx-root">
+  <div class="oz-aurora" aria-hidden="true">
+    <span class="oz-orb oz-orb-1"></span>
+    <span class="oz-orb oz-orb-2"></span>
+    <span class="oz-orb oz-orb-3"></span>
+  </div>
+
+<div id="ozvyx-start">
+  <div class="card">
+    <form id="f" role="search" aria-label="Поиск или адрес сайта">
+      <input id="url" type="text" placeholder="Адрес сайта или поисковый запрос" aria-label="Поиск или адрес сайта" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false" data-i18n-placeholder="searchPlaceholder">
+      <button type="submit" class="icon-btn" data-i18n-title="go" data-i18n-aria-label="searchPlaceholder" aria-label="Поиск или адрес сайта" title="Go"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
+    </form>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+</div>
+
+<div class="suggestions" id="suggestions" role="listbox" aria-label="Подсказки" style="display:none"></div>
+
+<div id="updateOverlay" class="oz-overlay" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+    <h2 id="updateTitle" data-i18n="updateAvailable">Доступно обновление</h2>
+    <div class="notes" id="updateNotes"></div>
+    <div class="actions">
+      <button class="ghost" id="updateLater" data-i18n="later">Позже</button>
+      <button class="primary" id="updateNow" data-i18n="update">Обновить</button>
+    </div>
+  </div>
+</div>
+
+<div id="quickOverlay" class="oz-overlay" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="quickTitle">
+    <h2 id="quickTitle" data-i18n="newQuickSite">Новый быстрый сайт</h2>
+    <input id="quickName" type="text" placeholder="Название" aria-label="Название" autocomplete="off" data-i18n-placeholder="name" data-i18n-aria-label="name">
+    <input id="quickUrl" type="text" placeholder="Адрес сайта" aria-label="Адрес сайта" autocomplete="off" data-i18n-placeholder="siteAddress" data-i18n-aria-label="siteAddress">
+    <div class="actions">
+      <button class="ghost" id="quickCancel" data-i18n="cancel">Отмена</button>
+      <button class="primary" id="quickSave" data-i18n="save">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script>
+  var API = 'http://127.0.0.1:18765';
+  function postJSON(path, data) {
+    return fetch(API + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data || {})
+    });
+  }
+  function safeRemoteUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+      var parsed = new URL(value.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.href;
+    } catch (e) { return ''; }
+  }
+  function normalizeRemoteUrl(value) {
+    var url = typeof value === 'string' ? value.trim() : '';
+    if (!url) return '';
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^https?:\/\//i.test(url)) return '';
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    return safeRemoteUrl(url);
+  }
+  function navigateRemote(value) {
+    var url = normalizeRemoteUrl(value);
+    if (!url) return false;
+    if (window.__ozvyxNavigate) window.__ozvyxNavigate(url);
+    else location.href = url;
+    return true;
+  }
+  var activeOverlay = null;
+  var modalReturnFocus = null;
+  function openOverlay(overlay, focusTarget) {
+    if (!overlay) return;
+    if (activeOverlay !== overlay) modalReturnFocus = document.activeElement;
+    activeOverlay = overlay;
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    if (focusTarget) focusTarget.focus();
+  }
+  function closeOverlay(overlay) {
+    if (!overlay || !overlay.classList.contains('open')) return;
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+    if (activeOverlay === overlay) {
+      activeOverlay = null;
+      if (modalReturnFocus && modalReturnFocus.focus) modalReturnFocus.focus();
+      modalReturnFocus = null;
+    }
+  }
+  function trapOverlayFocus(e) {
+    if (!activeOverlay || e.key !== 'Tab') return;
+    var nodes = activeOverlay.querySelectorAll('button, input, a[href], [tabindex]:not([tabindex="-1"])');
+    var focusable = Array.prototype.filter.call(nodes, function (el) {
+      return !el.disabled && el.offsetParent !== null;
+    });
+    if (!focusable.length) { e.preventDefault(); return; }
+    var first = focusable[0];
+    var last = focusable[focusable.length - 1];
+    var active = document.activeElement;
+    if (!activeOverlay.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+  var SEARCH_ENGINE = 'ozvyx';
+  var CHECK_UPDATES = true;
+  var I18N = {
+    ru: {
+      morning: 'Доброе утро', afternoon: 'Добрый день', evening: 'Добрый вечер', night: 'Доброй ночи',
+      settings: 'Настройки', newYear: 'С Новым годом 2027!', incognito: 'Инкогнито',
+      searchPlaceholder: 'Адрес сайта или поисковый запрос', go: 'Go', hint: 'Enter — перейти · запрос — поиск',
+      footer: 'Разработан mixailneAI', updateAvailable: 'Доступно обновление', later: 'Позже', update: 'Обновить',
+      newQuickSite: 'Новый быстрый сайт', name: 'Название', siteAddress: 'Адрес сайта', cancel: 'Отмена', save: 'Сохранить',
+      remove: 'Удалить', addSite: 'Добавить сайт', add: 'Добавить',
+      suggestionsInvalid: 'Не удалось получить подсказки: некорректный формат ответа', suggestionsUnavailable: 'Не удалось получить подсказки: сервер недоступен'
+    },
+    en: {
+      morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', night: 'Good night',
+      settings: 'Settings', newYear: 'Happy New Year 2027!', incognito: 'Incognito',
+      searchPlaceholder: 'Site address or search query', go: 'Go', hint: 'Enter — open · query — search',
+      footer: 'Developed by mixailneAI', updateAvailable: 'Update available', later: 'Later', update: 'Update',
+      newQuickSite: 'New quick site', name: 'Name', siteAddress: 'Site address', cancel: 'Cancel', save: 'Save',
+      remove: 'Remove', addSite: 'Add site', add: 'Add',
+      suggestionsInvalid: 'Couldn’t get suggestions: invalid response format', suggestionsUnavailable: 'Couldn’t get suggestions: server unavailable'
+    },
+    de: {
+      morning: 'Guten Morgen', afternoon: 'Guten Tag', evening: 'Guten Abend', night: 'Gute Nacht',
+      settings: 'Einstellungen', newYear: 'Frohes neues Jahr 2027!', incognito: 'Inkognito',
+      searchPlaceholder: 'Website-Adresse oder Suchanfrage', go: 'Los', hint: 'Enter — öffnen · Anfrage — suchen',
+      footer: 'Entwickelt von mixailneAI', updateAvailable: 'Update verfügbar', later: 'Später', update: 'Aktualisieren',
+      newQuickSite: 'Neue Schnellwebsite', name: 'Name', siteAddress: 'Website-Adresse', cancel: 'Abbrechen', save: 'Speichern',
+      remove: 'Entfernen', addSite: 'Website hinzufügen', add: 'Hinzufügen',
+      suggestionsInvalid: 'Vorschläge konnten nicht geladen werden: ungültiges Antwortformat', suggestionsUnavailable: 'Vorschläge konnten nicht geladen werden: Server nicht erreichbar'
+    },
+    fr: {
+      morning: 'Bonjour', afternoon: 'Bon après-midi', evening: 'Bonsoir', night: 'Bonne nuit',
+      settings: 'Paramètres', newYear: 'Bonne année 2027 !', incognito: 'Navigation privée',
+      searchPlaceholder: 'Adresse du site ou recherche', go: 'Go', hint: 'Entrée — ouvrir · requête — rechercher',
+      footer: 'Développé par mixailneAI', updateAvailable: 'Mise à jour disponible', later: 'Plus tard', update: 'Mettre à jour',
+      newQuickSite: 'Nouveau site rapide', name: 'Nom', siteAddress: 'Adresse du site', cancel: 'Annuler', save: 'Enregistrer',
+      remove: 'Supprimer', addSite: 'Ajouter un site', add: 'Ajouter',
+      suggestionsInvalid: 'Impossible d’obtenir les suggestions : format de réponse invalide', suggestionsUnavailable: 'Impossible d’obtenir les suggestions : serveur inaccessible'
+    },
+    es: {
+      morning: 'Buenos días', afternoon: 'Buenas tardes', evening: 'Buenas noches', night: 'Buenas noches',
+      settings: 'Configuración', newYear: '¡Feliz Año Nuevo 2027!', incognito: 'Incógnito',
+      searchPlaceholder: 'Dirección del sitio o búsqueda', go: 'Ir', hint: 'Enter — abrir · consulta — buscar',
+      footer: 'Desarrollado por mixailneAI', updateAvailable: 'Actualización disponible', later: 'Más tarde', update: 'Actualizar',
+      newQuickSite: 'Nuevo sitio rápido', name: 'Nombre', siteAddress: 'Dirección del sitio', cancel: 'Cancelar', save: 'Guardar',
+      remove: 'Eliminar', addSite: 'Añadir sitio', add: 'Añadir',
+      suggestionsInvalid: 'No se pudieron obtener sugerencias: formato de respuesta no válido', suggestionsUnavailable: 'No se pudieron obtener sugerencias: servidor no disponible'
+    },
+    it: {
+      morning: 'Buongiorno', afternoon: 'Buon pomeriggio', evening: 'Buonasera', night: 'Buonanotte',
+      settings: 'Impostazioni', newYear: 'Buon anno nuovo 2027!', incognito: 'In incognito',
+      searchPlaceholder: 'Indirizzo del sito o ricerca', go: 'Vai', hint: 'Invio — apri · ricerca — cerca',
+      footer: 'Sviluppato da mixailneAI', updateAvailable: 'Aggiornamento disponibile', later: 'Più tardi', update: 'Aggiorna',
+      newQuickSite: 'Nuovo sito rapido', name: 'Nome', siteAddress: 'Indirizzo del sito', cancel: 'Annulla', save: 'Salva',
+      remove: 'Rimuovi', addSite: 'Aggiungi sito', add: 'Aggiungi',
+      suggestionsInvalid: 'Impossibile ottenere suggerimenti: formato della risposta non valido', suggestionsUnavailable: 'Impossibile ottenere suggerimenti: server non disponibile'
+    },
+    pt: {
+      morning: 'Bom dia', afternoon: 'Boa tarde', evening: 'Boa noite', night: 'Boa noite',
+      settings: 'Configurações', newYear: 'Feliz Ano Novo de 2027!', incognito: 'Anônimo',
+      searchPlaceholder: 'Endereço do site ou pesquisa', go: 'Ir', hint: 'Enter — abrir · pesquisa — buscar',
+      footer: 'Desenvolvido por mixailneAI', updateAvailable: 'Atualização disponível', later: 'Mais tarde', update: 'Atualizar',
+      newQuickSite: 'Novo site rápido', name: 'Nome', siteAddress: 'Endereço do site', cancel: 'Cancelar', save: 'Salvar',
+      remove: 'Remover', addSite: 'Adicionar site', add: 'Adicionar',
+      suggestionsInvalid: 'Não foi possível obter sugestões: formato de resposta inválido', suggestionsUnavailable: 'Não foi possível obter sugestões: servidor indisponível'
+    },
+    pl: {
+      morning: 'Dzień dobry', afternoon: 'Miłego dnia', evening: 'Dobry wieczór', night: 'Dobranoc',
+      settings: 'Ustawienia', newYear: 'Szczęśliwego Nowego Roku 2027!', incognito: 'Tryb incognito',
+      searchPlaceholder: 'Adres strony lub zapytanie', go: 'Przejdź', hint: 'Enter — otwórz · zapytanie — wyszukaj',
+      footer: 'Stworzone przez mixailneAI', updateAvailable: 'Dostępna aktualizacja', later: 'Później', update: 'Aktualizuj',
+      newQuickSite: 'Nowa strona szybkiego dostępu', name: 'Nazwa', siteAddress: 'Adres strony', cancel: 'Anuluj', save: 'Zapisz',
+      remove: 'Usuń', addSite: 'Dodaj stronę', add: 'Dodaj',
+      suggestionsInvalid: 'Nie udało się pobrać podpowiedzi: nieprawidłowy format odpowiedzi', suggestionsUnavailable: 'Nie udało się pobrać podpowiedzi: serwer niedostępny'
+    },
+    uk: {
+      morning: 'Доброго ранку', afternoon: 'Добрий день', evening: 'Добрий вечір', night: 'Доброї ночі',
+      settings: 'Налаштування', newYear: 'З Новим роком 2027!', incognito: 'Інкогніто',
+      searchPlaceholder: 'Адреса сайту або пошуковий запит', go: 'Перейти', hint: 'Enter — перейти · запит — пошук',
+      footer: 'Розроблено mixailneAI', updateAvailable: 'Доступне оновлення', later: 'Пізніше', update: 'Оновити',
+      newQuickSite: 'Новий швидкий сайт', name: 'Назва', siteAddress: 'Адреса сайту', cancel: 'Скасувати', save: 'Зберегти',
+      remove: 'Видалити', addSite: 'Додати сайт', add: 'Додати',
+      suggestionsInvalid: 'Не вдалося отримати підказки: некоректний формат відповіді', suggestionsUnavailable: 'Не вдалося отримати підказки: сервер недоступний'
+    },
+    tr: {
+      morning: 'Günaydın', afternoon: 'İyi günler', evening: 'İyi akşamlar', night: 'İyi geceler',
+      settings: 'Ayarlar', newYear: 'Yeni Yılınız Kutlu Olsun 2027!', incognito: 'Gizli mod',
+      searchPlaceholder: 'Site adresi veya arama sorgusu', go: 'Git', hint: 'Enter — aç · sorgu — ara',
+      footer: 'mixailneAI tarafından geliştirildi', updateAvailable: 'Güncelleme var', later: 'Sonra', update: 'Güncelle',
+      newQuickSite: 'Yeni hızlı site', name: 'Ad', siteAddress: 'Site adresi', cancel: 'Vazgeç', save: 'Kaydet',
+      remove: 'Kaldır', addSite: 'Site ekle', add: 'Ekle',
+      suggestionsInvalid: 'Öneriler alınamadı: geçersiz yanıt biçimi', suggestionsUnavailable: 'Öneriler alınamadı: sunucu kullanılamıyor'
+    },
+    ar: {
+      morning: 'صباح الخير', afternoon: 'طاب يومك', evening: 'مساء الخير', night: 'تصبح على خير',
+      settings: 'الإعدادات', newYear: 'عام جديد سعيد 2027!', incognito: 'التصفح الخفي',
+      searchPlaceholder: 'عنوان الموقع أو نص البحث', go: 'اذهب', hint: 'Enter — فتح · الاستعلام — بحث',
+      footer: 'تم التطوير بواسطة mixailneAI', updateAvailable: 'توفر تحديث', later: 'لاحقًا', update: 'تحديث',
+      newQuickSite: 'موقع سريع جديد', name: 'الاسم', siteAddress: 'عنوان الموقع', cancel: 'إلغاء', save: 'حفظ',
+      remove: 'إزالة', addSite: 'إضافة موقع', add: 'إضافة',
+      suggestionsInvalid: 'تعذر الحصول على الاقتراحات: تنسيق الاستجابة غير صالح', suggestionsUnavailable: 'تعذر الحصول على الاقتراحات: الخادم غير متاح'
+    },
+    zh: {
+      morning: '早上好', afternoon: '下午好', evening: '晚上好', night: '晚安',
+      settings: '设置', newYear: '新年快乐 2027！', incognito: '无痕模式',
+      searchPlaceholder: '网站地址或搜索内容', go: '前往', hint: 'Enter — 打开 · 输入内容 — 搜索',
+      footer: '由 mixailneAI 开发', updateAvailable: '有可用更新', later: '稍后', update: '更新',
+      newQuickSite: '新建快捷网站', name: '名称', siteAddress: '网站地址', cancel: '取消', save: '保存',
+      remove: '删除', addSite: '添加网站', add: '添加',
+      suggestionsInvalid: '无法获取建议：响应格式无效', suggestionsUnavailable: '无法获取建议：服务器不可用'
+    }
+  };
+  var SUPPORTED_LANGUAGES = ['ru', 'en', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'uk', 'tr', 'ar', 'zh'];
+  var LANGUAGE_LOCALES = {
+    ru: 'ru-RU', en: 'en-US', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT',
+    pt: 'pt-PT', pl: 'pl-PL', uk: 'uk-UA', tr: 'tr-TR', ar: 'ar-SA', zh: 'zh-CN'
+  };
+  var browserLanguage = String(navigator.language || navigator.userLanguage || 'ru').toLowerCase();
+  var currentLanguage = browserLanguage.split(/[-_]/)[0];
+  if (SUPPORTED_LANGUAGES.indexOf(currentLanguage) === -1) currentLanguage = 'ru';
+
+  function t(key) {
+    var table = I18N[currentLanguage] || I18N.ru;
+    return table[key] || I18N.ru[key] || key;
+  }
+  function applyLanguage() {
+    document.documentElement.lang = currentLanguage;
+    document.documentElement.dir = currentLanguage === 'ar' ? 'rtl' : 'ltr';
+    var nodes = document.querySelectorAll('[data-i18n]');
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
+    nodes = document.querySelectorAll('[data-i18n-placeholder]');
+    for (var j = 0; j < nodes.length; j++) nodes[j].placeholder = t(nodes[j].getAttribute('data-i18n-placeholder'));
+    nodes = document.querySelectorAll('[data-i18n-title]');
+    for (var k = 0; k < nodes.length; k++) nodes[k].title = t(nodes[k].getAttribute('data-i18n-title'));
+    nodes = document.querySelectorAll('[data-i18n-aria-label]');
+    for (var l = 0; l < nodes.length; l++) nodes[l].setAttribute('aria-label', t(nodes[l].getAttribute('data-i18n-aria-label')));
+  }
+
+  function applyTheme(theme) {
+    var root = document.getElementById('ozvyx-root');
+    if (root) root.classList.toggle('light', theme === 'light');
+  }
+  function applyAnimations(on) {
+    var root = document.getElementById('ozvyx-root');
+    if (root) root.classList.toggle('no-anim', !on);
+  }
+
+  function looksLikeUrl(s) {
+    return /^https?:\/\//i.test(s) ||
+      /^[^\s\/]+\.[a-z]{2,}([:\/#?]|$)/i.test(s) ||
+      /^localhost([:\/#?]|$)/i.test(s);
+  }
+  function goSearch(q) {
+    if (SEARCH_ENGINE === 'google') {
+      if (window.__ozvyxNavigate) window.__ozvyxNavigate('https://www.google.com/search?q=' + encodeURIComponent(q));
+      else location.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+    } else {
+      location.href = 'search.html?q=' + encodeURIComponent(q);
+    }
+  }
+
+  document.getElementById('f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    hideSuggestions();
+    var q = document.getElementById('url').value.trim();
+    if (!q) return;
+    if (looksLikeUrl(q)) {
+      var url = normalizeRemoteUrl(q);
+      if (url && navigateRemote(url)) return;
+    }
+    goSearch(q);
+  });
+
+  applyLanguage();
+
+  var input = document.getElementById('url');
+  var suggestionsBox = document.getElementById('suggestions');
+  var suggestTimer = null;
+  var suggestBlurTimer = null;
+  var suggestGeneration = 0;
+  var suggestItems = [];
+  var activeIndex = -1;
+
+  function positionSuggestions() {
+    if (suggestionsBox.style.display !== 'block') return;
+    var rect = document.getElementById('f').getBoundingClientRect();
+    suggestionsBox.style.left = rect.left + 'px';
+    suggestionsBox.style.top = (rect.bottom + 6) + 'px';
+    suggestionsBox.style.width = rect.width + 'px';
+  }
+  window.addEventListener('resize', positionSuggestions);
+
+  function hideSuggestions() {
+    clearTimeout(suggestTimer);
+    clearTimeout(suggestBlurTimer);
+    suggestBlurTimer = null;
+    suggestGeneration++;
+    suggestionsBox.style.display = 'none';
+    suggestionsBox.innerHTML = '';
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    suggestItems = [];
+    activeIndex = -1;
+  }
+  function showSuggestionsError(text) {
+    suggestionsBox.innerHTML = '';
+    input.removeAttribute('aria-activedescendant');
+    var div = document.createElement('div');
+    div.className = 'item error';
+    div.setAttribute('role', 'status');
+    div.textContent = text;
+    suggestionsBox.appendChild(div);
+    suggestionsBox.style.display = 'block';
+    input.setAttribute('aria-expanded', 'true');
+    positionSuggestions();
+    suggestItems = [];
+    activeIndex = -1;
+  }
+  function openSuggestion(item) {
+    hideSuggestions();
+    if (item.type === 'query') {
+      goSearch(item.title);
+      return;
+    }
+    var url = item.url || '';
+    if (url.indexOf('ozvyx://article/') === 0) {
+      var slug = url.substring('ozvyx://article/'.length);
+      location.href = API + '/article.html?id=' + encodeURIComponent(slug);
+    } else if (url) {
+      if (!navigateRemote(url)) goSearch(item.title || url);
+    } else {
+      goSearch(item.title);
+    }
+  }
+  function renderSuggestions(items) {
+    suggestionsBox.innerHTML = '';
+    input.removeAttribute('aria-activedescendant');
+    suggestItems = items;
+    activeIndex = -1;
+    if (!items.length) { hideSuggestions(); return; }
+    items.forEach(function (item, idx) {
+      var div = document.createElement('div');
+      div.id = 'suggestion-' + idx;
+      div.className = 'item';
+      div.setAttribute('role', 'option');
+      div.setAttribute('aria-selected', 'false');
+      var t = document.createElement('span');
+      t.textContent = item.title;
+      div.appendChild(t);
+      if (item.type === 'page' && item.url) {
+        var u = document.createElement('span');
+        u.className = 'surl';
+        u.textContent = item.url;
+        div.appendChild(u);
+      }
+      div.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      div.addEventListener('click', function () { openSuggestion(item); });
+      suggestionsBox.appendChild(div);
+    });
+    suggestionsBox.style.display = 'block';
+    input.setAttribute('aria-expanded', 'true');
+    positionSuggestions();
+  }
+  function setActive(idx) {
+    var els = suggestionsBox.querySelectorAll('.item:not(.error)');
+    if (!els.length) return;
+    activeIndex = activeIndex < 0
+      ? (idx < 0 ? els.length - 1 : 0)
+      : (idx + els.length) % els.length;
+    els.forEach(function (el, i) {
+      var selected = i === activeIndex;
+      el.classList.toggle('active', selected);
+      el.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+    if (els[activeIndex]) {
+      input.setAttribute('aria-activedescendant', els[activeIndex].id);
+      els[activeIndex].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  input.addEventListener('input', function (e) {
+    var q = e.target.value.trim();
+    clearTimeout(suggestTimer);
+    clearTimeout(suggestBlurTimer);
+    var generation = ++suggestGeneration;
+    if (q.length < 2) { hideSuggestions(); return; }
+    suggestTimer = setTimeout(function () {
+      fetch(API + '/api/suggest?q=' + encodeURIComponent(q))
+        .then(function (r) { return r.json(); })
+        .then(function (items) {
+          if (generation !== suggestGeneration || q !== input.value.trim()) return;
+          if (!Array.isArray(items)) { showSuggestionsError(t('suggestionsInvalid')); return; }
+          renderSuggestions(items);
+        })
+        .catch(function () {
+          if (generation === suggestGeneration) showSuggestionsError(t('suggestionsUnavailable'));
+        });
+    }, 200);
+  });
+  input.addEventListener('keydown', function (e) {
+    if (suggestionsBox.style.display !== 'block' || !suggestItems.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(activeIndex + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(activeIndex - 1); }
+    else if (e.key === 'Enter' && activeIndex >= 0) {
+      e.preventDefault();
+      openSuggestion(suggestItems[activeIndex]);
+    } else if (e.key === 'Escape') { hideSuggestions(); }
+  });
+  input.addEventListener('focus', function () {
+    clearTimeout(suggestBlurTimer);
+  });
+  input.addEventListener('blur', function () {
+    suggestGeneration++;
+    clearTimeout(suggestBlurTimer);
+    suggestBlurTimer = setTimeout(function () {
+      if (document.activeElement !== input && !suggestionsBox.contains(document.activeElement)) hideSuggestions();
+    }, 150);
+  });
+
+  fetch(API + '/api/settings').then(function (r) { return r.json(); }).then(function (s) {
+    if (s && typeof s === 'object') {
+      applyTheme(s.theme);
+      applyAnimations(s.animations !== false);
+      SEARCH_ENGINE = s.search_engine === 'google' ? 'google' : 'ozvyx';
+      CHECK_UPDATES = s.check_updates !== false;
+      if (typeof s.accent === 'string' && /^#[0-9a-f]{6}$/i.test(s.accent)) {
+        var root = document.getElementById('ozvyx-root');
+        if (root) root.style.setProperty('--accent', s.accent);
+      }
+    }
+  }).catch(function () {}).then(function () {
+    if (CHECK_UPDATES) checkForUpdate();
+  });
+
+  var updateData = null;
+  function checkForUpdate() {
+    fetch(API + '/api/update').then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || typeof d !== 'object') return;
+      if (d.available === true) {
+        updateData = d;
+        document.getElementById('updateTitle').textContent = t('updateAvailable') + ' v' + (d.version || '');
+        document.getElementById('updateNotes').textContent = d.notes || '';
+        openOverlay(document.getElementById('updateOverlay'), document.getElementById('updateLater'));
+      }
+    }).catch(function () {});
+  }
+  document.getElementById('updateNow').addEventListener('click', function () {
+    if (updateData && updateData.url) navigateRemote(updateData.url);
+  });
+  document.getElementById('updateLater').addEventListener('click', function () {
+    if (updateData && updateData.version) {
+      postJSON('/api/update/dismiss', { version: updateData.version }).catch(function () {});
+    }
+    closeOverlay(document.getElementById('updateOverlay'));
+  });
+
+  var tilesBox = document.getElementById('tiles');
+
+  function domainOf(url) {
+    var safe = normalizeRemoteUrl(url);
+    if (!safe) return '';
+    try { return new URL(safe).hostname; } catch (e) { return ''; }
+  }
+  function escapeXml(value) {
+    return String(value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c];
+    });
+  }
+  function letterIcon(domain) {
+    var d = String(domain || '').replace(/^www\./i, '');
+    var letter = escapeXml((d.charAt(0) || '?').toUpperCase());
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">' +
+      '<rect width="64" height="64" rx="14" fill="#8b5cf6"/>' +
+      '<text x="32" y="43" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#ffffff" text-anchor="middle">' + letter + '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  function renderTiles(items) {
+    tilesBox.innerHTML = '';
+    items.forEach(function (item, index) {
+      var tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.style.setProperty('--i', Math.min(index, 8));
+      tile.title = item.url;
+      tile.tabIndex = 0;
+      tile.setAttribute('role', 'button');
+      tile.setAttribute('aria-label', item.name + ' — ' + item.url);
+
+      var remove = document.createElement('button');
+      remove.className = 'remove';
+      remove.type = 'button';
+      remove.textContent = '\u00D7';
+      remove.title = t('remove');
+      remove.setAttribute('aria-label', t('remove') + ': ' + item.name);
+      remove.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (tile.classList.contains('removing')) return;
+        tile.classList.add('removing');
+        setTimeout(function () {
+          postJSON('/api/quick/remove', { url: item.url })
+            .then(function (r) {
+              if (!r.ok) throw new Error('Request failed');
+              loadQuick();
+            })
+            .catch(function () { tile.classList.remove('removing'); });
+        }, 150);
+      });
+
+      var img = document.createElement('img');
+      img.className = 'tic';
+      img.alt = '';
+      var domain = domainOf(item.url || '');
+      img.src = domain ? 'https://' + domain + '/favicon.ico' : letterIcon(domain || item.name || '');
+      img.onerror = function () {
+        img.onerror = null;
+        img.src = letterIcon(domain);
+      };
+
+      var name = document.createElement('span');
+      name.textContent = item.name;
+
+      tile.appendChild(remove);
+      tile.appendChild(img);
+      tile.appendChild(name);
+      tile.addEventListener('click', function () {
+        navigateRemote(item.url);
+      });
+      tile.addEventListener('keydown', function (e) {
+        if (e.target === tile && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          tile.click();
+        }
+      });
+      tilesBox.appendChild(tile);
+    });
+
+    var add = document.createElement('div');
+    add.className = 'tile add';
+    add.style.setProperty('--i', Math.min(items.length, 8));
+    add.title = t('addSite');
+    add.tabIndex = 0;
+    add.setAttribute('role', 'button');
+    add.setAttribute('aria-label', t('addSite'));
+    add.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>' + t('add') + '</span>';
+    add.addEventListener('click', openQuickModal);
+    add.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openQuickModal();
+      }
+    });
+    tilesBox.appendChild(add);
+  }
+  function loadQuick() {
+    fetch(API + '/api/quick').then(function (r) { return r.json(); }).then(function (items) {
+      renderTiles(Array.isArray(items) ? items : []);
+    }).catch(function () { renderTiles([]); });
+  }
+
+  var quickOverlay = document.getElementById('quickOverlay');
+  function openQuickModal() {
+    document.getElementById('quickName').value = '';
+    document.getElementById('quickUrl').value = '';
+    document.getElementById('quickUrl').setCustomValidity('');
+    openOverlay(quickOverlay, document.getElementById('quickName'));
+  }
+  function closeQuickModal() { closeOverlay(quickOverlay); }
+  function saveQuick() {
+    var name = document.getElementById('quickName').value.trim();
+    var url = document.getElementById('quickUrl').value.trim();
+    if (!name || !url) return;
+    var normalizedUrl = normalizeRemoteUrl(url);
+    var urlInput = document.getElementById('quickUrl');
+    if (!normalizedUrl) {
+      urlInput.setCustomValidity('Введите адрес http:// или https://');
+      if (urlInput.reportValidity) urlInput.reportValidity();
+      urlInput.focus();
+      return;
+    }
+    urlInput.setCustomValidity('');
+    url = normalizedUrl;
+    postJSON('/api/quick/add', { name: name, url: url })
+      .then(function (r) {
+        if (!r.ok) throw new Error('Request failed');
+        closeQuickModal();
+        loadQuick();
+      })
+      .catch(function () {});
+  }
+  document.getElementById('quickUrl').addEventListener('input', function () {
+    this.setCustomValidity('');
+  });
+  document.getElementById('quickCancel').addEventListener('click', closeQuickModal);
+  document.getElementById('quickSave').addEventListener('click', saveQuick);
+  quickOverlay.addEventListener('click', function (e) { if (e.target === quickOverlay) closeQuickModal(); });
+  document.getElementById('quickUrl').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') saveQuick();
+  });
+  document.getElementById('quickName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') document.getElementById('quickUrl').focus();
+  });
+  document.addEventListener('keydown', function (e) {
+    trapOverlayFocus(e);
+    if (e.key !== 'Escape') return;
+    if (quickOverlay.classList.contains('open')) {
+      e.preventDefault();
+      closeQuickModal();
+    } else if (document.getElementById('updateOverlay').classList.contains('open')) {
+      e.preventDefault();
+      closeOverlay(document.getElementById('updateOverlay'));
+    }
+  });
+
+  loadQuick();
+
+  if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) input.focus();
+</script>
+</body>
+</html>

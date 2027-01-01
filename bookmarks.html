@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сохранённые страницы — OzvyxBrowser</title>
+<link rel="icon" href="/assets/ozvyx-browser.ico">
+<style>
+  :root {
+    --bg1: #23232e; --bg2: #15151b; --bg3: #0e0e12;
+    --fg: #e4e4e7; --muted: #8a8a93; --faint: #92929c;
+    --card: rgba(255,255,255,0.04); --card-hover: rgba(255,255,255,0.07);
+    --border: rgba(255,255,255,0.07); --input: rgba(255,255,255,0.05);
+    --accent: #8b5cf6; --accent2: #06b6d4;
+  }
+  body.light {
+    --bg1: #e9e9f0; --bg2: #f4f4f8; --bg3: #ffffff;
+    --fg: #1c1c22; --muted: #5a5a64; --faint: #65656f;
+    --card: rgba(0,0,0,0.03); --card-hover: rgba(0,0,0,0.05);
+    --border: rgba(0,0,0,0.08); --input: rgba(0,0,0,0.04);
+  }
+  html, body { margin: 0; min-height: 100vh; min-height: 100dvh; }
+  *, *::before, *::after { box-sizing: border-box; }
+  button:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 3px;
+  }
+  body {
+    background: radial-gradient(circle at 50% 0%, var(--bg1), var(--bg2) 55%, var(--bg3));
+    background-attachment: fixed;
+    font-family: 'Segoe UI', sans-serif; color: var(--fg);
+    transition: background .3s, color .3s;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 20px 28px; max-width: 760px; margin: 0 auto;
+    animation: rise .35s cubic-bezier(.2,.8,.2,1) backwards;
+  }
+  .brand {
+    font-size: 22px; font-weight: 700; letter-spacing: -0.5px; cursor: pointer;
+    background: linear-gradient(90deg, #a78bfa, #22d3ee);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .page-title { font-size: 18px; color: var(--muted); flex: 1; }
+  nav { display: flex; gap: 8px; }
+  nav button {
+    background: var(--input); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 16px; font-size: 14px; cursor: pointer;
+    transition: background .15s, transform .1s;
+  }
+  nav button:hover { background: var(--card-hover); transform: translateY(-1px); }
+  nav button:active { transform: scale(0.97); }
+  main { max-width: 760px; margin: 0 auto; padding: 8px 28px 48px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  .card {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 18px; margin-bottom: 12px; animation: rise .35s ease both;
+    transition: background .15s, border-color .15s, transform .15s, box-shadow .15s;
+  }
+  .card:hover { background: var(--card-hover); border-color: rgba(108,92,231,0.45); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.18); }
+  .info { flex: 1; min-width: 0; }
+  .info h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  .info .url { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .open-btn, .del-btn {
+    border-radius: 10px; padding: 8px 16px; font-size: 14px; cursor: pointer;
+    transition: background .15s, transform .1s; flex: 0 0 auto;
+  }
+  .open-btn { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border: none; }
+  .open-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+  .del-btn { background: transparent; color: #e06c75; border: 1px solid rgba(224,108,117,0.4); }
+  .del-btn:hover { background: rgba(224,108,117,0.12); transform: translateY(-1px); }
+  .open-btn:active, .del-btn:active { transform: scale(0.97); }
+  .status { color: var(--muted); font-size: 15px; padding: 30px 0; animation: rise .3s ease backwards; }
+  @media (max-width: 600px) {
+    header { padding: 16px; flex-wrap: wrap; }
+    .page-title { flex: 1 1 100%; }
+    nav { width: 100%; }
+    main { padding: 8px 16px 32px; }
+    .card { flex-wrap: wrap; padding: 14px; }
+    .info { flex: 1 1 100%; }
+    .info h2 { overflow-wrap: anywhere; }
+    .open-btn, .del-btn { flex: 1 1 auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *:hover, *:active { transform: none !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+  body.no-anim, body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" id="brand">Ozvyx</div>
+  <div class="page-title">Сохранённые страницы</div>
+  <nav>
+    <button id="home" type="button">Домой</button>
+  </nav>
+</header>
+<main id="list"><div class="status">Загрузка...</div></main>
+<script>
+  var API = 'http://127.0.0.1:18765';
+  function postJSON(path, data) {
+    return fetch(API + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data || {})
+    });
+  }
+  var list = document.getElementById('list');
+  function safeRemoteUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+      var parsed = new URL(value.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.href;
+    } catch (e) { return ''; }
+  }
+  function normalizeRemoteUrl(value) {
+    var url = typeof value === 'string' ? value.trim() : '';
+    if (!url) return '';
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^https?:\/\//i.test(url)) return '';
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    return safeRemoteUrl(url);
+  }
+  function showError(message) {
+    var error = document.createElement('div');
+    error.className = 'status';
+    error.setAttribute('role', 'alert');
+    error.textContent = message;
+    list.appendChild(error);
+  }
+
+  document.getElementById('brand').addEventListener('click', function () { location.href = 'start.html'; });
+  document.getElementById('home').addEventListener('click', function () { location.href = 'start.html'; });
+
+  function applyTheme(theme) {
+    document.body.classList.toggle('light', theme === 'light');
+  }
+
+  function status(text) {
+    list.innerHTML = '';
+    var d = document.createElement('div');
+    d.className = 'status';
+    d.textContent = text;
+    list.appendChild(d);
+  }
+
+  function render(bookmarks) {
+    list.innerHTML = '';
+    if (!bookmarks.length) {
+      status('Пока ничего не сохранено. Откройте сайт и нажмите звёздочку на нижней панели.');
+      return;
+    }
+    bookmarks.forEach(function (b, i) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      card.style.animationDelay = (Math.min(i, 8) * 45) + 'ms';
+      var info = document.createElement('div');
+      info.className = 'info';
+      var h = document.createElement('h2');
+      h.textContent = b.title;
+      var u = document.createElement('div');
+      u.className = 'url';
+      u.textContent = b.url;
+      info.appendChild(h);
+      info.appendChild(u);
+      var open = document.createElement('button');
+      open.className = 'open-btn';
+      open.textContent = 'Открыть';
+      var openUrl = normalizeRemoteUrl(b.url);
+      if (!openUrl) open.disabled = true;
+      open.addEventListener('click', function () {
+        if (!openUrl) return;
+        if (window.__ozvyxNavigate) window.__ozvyxNavigate(openUrl);
+        else location.href = openUrl;
+      });
+      var del = document.createElement('button');
+      del.className = 'del-btn';
+      del.textContent = 'Удалить';
+      del.addEventListener('click', function () {
+        del.disabled = true;
+        postJSON('/api/bookmarks/remove', { url: b.url }).then(function (r) {
+          if (!r.ok) throw new Error('Request failed');
+          return r.json();
+        }).then(function (bookmarks) {
+          if (!Array.isArray(bookmarks)) throw new Error('Invalid response');
+          render(bookmarks);
+        }).catch(function () {
+          del.disabled = false;
+          showError('Не удалось удалить сохранённую страницу');
+        });
+      });
+      card.appendChild(info);
+      card.appendChild(open);
+      card.appendChild(del);
+      list.appendChild(card);
+    });
+  }
+
+  function refresh() {
+    fetch(API + '/api/bookmarks').then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      return r.json();
+    }).then(function (bookmarks) {
+      if (!Array.isArray(bookmarks)) throw new Error('Invalid response');
+      render(bookmarks);
+    }).catch(function () {
+      status('Не удалось загрузить сохранённые страницы');
+    });
+  }
+
+  fetch(API + '/api/settings').then(function (r) { return r.json(); }).then(function (s) {
+    applyTheme(s.theme);
+    document.body.classList.toggle('no-anim', !s.animations);
+    if (typeof s.accent === 'string' && /^#[0-9a-f]{6}$/i.test(s.accent)) {
+      document.documentElement.style.setProperty('--accent', s.accent);
+    }
+  }).catch(function () {});
+  refresh();
+</script>
+</body>
+</html>

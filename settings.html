@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки — OzvyxBrowser</title>
+<link rel="icon" href="/assets/ozvyx-browser.ico">
+<style>
+  :root {
+    --bg1: #23232e; --bg2: #15151b; --bg3: #0e0e12;
+    --fg: #e4e4e7; --muted: #8a8a93; --faint: #92929c;
+    --card: #262631; --card-hover: #2d2d39;
+    --border: #3a3a46; --input: #1d1d25;
+    --accent: #8b5cf6; --accent2: #06b6d4;
+  }
+  body.light {
+    --bg1: #e9e9f0; --bg2: #f4f4f8; --bg3: #ffffff;
+    --fg: #1c1c22; --muted: #5a5a64; --faint: #65656f;
+    --card: #ffffff; --card-hover: #f7f7fb;
+    --border: #dedee7; --input: #f0f0f5;
+  }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: radial-gradient(circle at 50% 0%, var(--bg1), var(--bg2) 55%, var(--bg3));
+    background-attachment: fixed;
+    font-family: 'Segoe UI', sans-serif; color: var(--fg);
+    transition: background .3s, color .3s;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 20px 28px; max-width: 720px; margin: 0 auto;
+    animation: sectionIn .35s cubic-bezier(.2,.8,.2,1) backwards;
+  }
+  .brand {
+    font-size: 22px; font-weight: 700; letter-spacing: -0.5px; cursor: pointer;
+    background: linear-gradient(90deg, #a78bfa, #22d3ee);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .page-title { font-size: 18px; color: var(--muted); flex: 1; }
+  .home-btn {
+    background: var(--input); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 16px; font-size: 14px; cursor: pointer;
+    transition: background .15s, transform .1s;
+  }
+  .home-btn:hover { background: var(--card-hover); transform: translateY(-1px); }
+  .home-btn:active { transform: scale(0.97); }
+  main { max-width: 720px; margin: 0 auto; padding: 4px 28px 48px; }
+  .section-nav {
+    position: sticky; top: 12px; z-index: 10;
+    display: flex; gap: 6px; padding: 6px; margin-bottom: 18px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    animation: sectionIn .4s cubic-bezier(.2,.8,.2,1) backwards;
+  }
+  .section-tab {
+    flex: 1 1 0; min-width: 0; padding: 10px 14px;
+    background: transparent; color: var(--muted); border: 1px solid transparent;
+    border-radius: 9px; font-family: inherit; font-size: 14px; font-weight: 600;
+    white-space: nowrap; cursor: pointer; transition: background .2s, color .2s, box-shadow .2s;
+  }
+  .section-tab:hover { background: var(--input); color: var(--fg); }
+  .section-tab.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff;
+    box-shadow: 0 4px 14px rgba(108,92,231,0.35);
+  }
+  .section-tab:focus-visible, .seg-btn:focus-visible, .home-btn:focus-visible,
+  .danger-btn:focus-visible, .swatch:focus-visible, .secret-form input:focus-visible,
+  .card a:focus-visible, .switch input:focus-visible + .slider {
+    outline: 2px solid var(--accent2); outline-offset: 2px;
+  }
+  .settings-section[hidden] { display: none !important; }
+  .settings-section:not([hidden]) { animation: sectionIn .32s cubic-bezier(.2,.8,.2,1) backwards; }
+  .secret-form { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .secret-form input {
+    flex: 1 1 180px; min-width: 0; height: 40px; box-sizing: border-box;
+    background: var(--input); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 0 12px; font-size: 14px; font-family: inherit; outline: none;
+  }
+  .secret-form input:focus { border-color: var(--accent); }
+  .secret-form .home-btn { flex: 0 0 auto; min-height: 40px; }
+  .secret-item {
+    display: grid; grid-template-columns: minmax(0,1fr) auto auto auto;
+    align-items: center; gap: 8px; margin-bottom: 8px;
+  }
+  .secret-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .secret-value { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+  .quick-item {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+    align-items: center; gap: 8px; margin-bottom: 8px;
+  }
+  .quick-url { min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-footer {
+    max-width: 720px; margin: 0 auto; padding: 0 28px 28px;
+    color: var(--faint); font-size: 13px; text-align: center;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  @keyframes sectionIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 20px 22px; margin-bottom: 16px;
+    animation: rise .4s ease backwards;
+    transition: background .2s, border-color .2s, transform .2s, box-shadow .2s;
+  }
+  .card:hover { background: var(--card-hover); transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,0.12); }
+  .card h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  .card .desc { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+  .seg { display: inline-flex; max-width: 100%; flex-wrap: wrap; background: var(--input); border: 1px solid var(--border); border-radius: 12px; padding: 4px; gap: 4px; }
+  .seg-btn {
+    background: transparent; color: var(--muted); border: none; border-radius: 9px;
+    padding: 8px 20px; font-size: 14px; cursor: pointer;
+    transition: background .2s, color .2s, box-shadow .2s, transform .1s;
+  }
+  .seg-btn:hover { color: var(--fg); transform: translateY(-1px); }
+  .seg-btn.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff;
+    box-shadow: 0 4px 14px rgba(108,92,231,0.35);
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .switch { position: relative; display: inline-block; width: 48px; height: 26px; flex: 0 0 auto; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: var(--input); border: 1px solid var(--border); border-radius: 26px;
+    transition: background .25s, border-color .25s;
+  }
+  .slider::before {
+    content: ''; position: absolute; width: 20px; height: 20px; left: 3px; top: 2px;
+    background: var(--muted); border-radius: 50%; transition: transform .25s, background .25s;
+  }
+  .switch input:checked + .slider { background: var(--accent); border-color: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(22px); background: #fff; }
+  .danger-btn {
+    background: transparent; color: #e06c75; border: 1px solid rgba(224,108,117,0.4);
+    border-radius: 10px; padding: 8px 18px; font-size: 14px; cursor: pointer;
+    transition: background .15s, transform .1s;
+  }
+  .danger-btn:hover { background: rgba(224,108,117,0.12); }
+  .danger-btn:active { transform: scale(0.97); }
+  .status { font-size: 13px; color: var(--faint); margin-top: 10px; min-height: 18px; }
+  .count { font-size: 26px; font-weight: 700; color: var(--accent); }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatch {
+    width: 34px; height: 34px; border-radius: 10px; cursor: pointer; padding: 0;
+    border: 2px solid transparent;
+    transition: transform .1s, border-color .2s, box-shadow .2s;
+  }
+  .swatch:hover { transform: scale(1.08); }
+  .swatch:active { transform: scale(0.97); }
+  .swatch.active { border-color: var(--fg); box-shadow: 0 0 0 3px var(--card-hover); }
+  .hist-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px;
+  }
+  .hist-item:last-child { border-bottom: none; }
+  .hist-query { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-ts { color: var(--faint); font-size: 12px; flex: 0 0 auto; }
+  @media (max-width: 560px) {
+    header { padding: 16px 18px; }
+    main { padding: 4px 18px 32px; }
+    .card { padding: 18px; }
+    .app-footer { padding: 0 18px 24px; }
+    .secret-item { grid-template-columns: minmax(0,1fr) auto auto; }
+    .secret-item .secret-value { grid-column: 1 / -1; grid-row: 2; }
+    .quick-item { grid-template-columns: minmax(0,1fr) auto; }
+    .quick-item .quick-url { grid-column: 1 / -1; grid-row: 2; }
+    .row { align-items: flex-start; }
+    .seg { display: flex; width: 100%; }
+    .seg-btn { flex: 1 1 auto; }
+  }
+  @media (max-width: 480px) {
+    .section-nav { position: static; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .secret-form .home-btn { flex: 1 1 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *:hover, *:active { transform: none !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+  body.no-anim, body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" id="brand">Ozvyx</div>
+  <div class="page-title">Настройки</div>
+  <button class="home-btn" id="homeBtn">Домой</button>
+</header>
+<main>
+  <nav class="section-nav" id="sectionNav" role="tablist" aria-label="Разделы настроек">
+    <button class="section-tab active" id="tab-general" type="button" role="tab" aria-selected="true" aria-controls="section-general" data-section="general">Общие</button>
+    <button class="section-tab" id="tab-main" type="button" role="tab" aria-selected="false" aria-controls="section-main" data-section="main" tabindex="-1">Главная</button>
+    <button class="section-tab" id="tab-search" type="button" role="tab" aria-selected="false" aria-controls="section-search" data-section="search" tabindex="-1">Поиск</button>
+    <button class="section-tab" id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="section-history" data-section="history" tabindex="-1">История</button>
+    <button class="section-tab" id="tab-secrets" type="button" role="tab" aria-selected="false" aria-controls="section-secrets" data-section="secrets" tabindex="-1">Секреты</button>
+  </nav>
+  <section class="settings-section" id="section-general" role="tabpanel" aria-labelledby="tab-general" data-section-panel="general">
+  <div class="card" style="animation-delay: 0ms">
+    <h2>Оформление</h2>
+    <p class="desc">Тема интерфейса браузера</p>
+    <div class="seg" id="themeSeg">
+      <button class="seg-btn" data-value="dark">Тёмная</button>
+      <button class="seg-btn" data-value="light">Светлая</button>
+    </div>
+    <p class="desc" style="margin:18px 0 10px">Accent-цвет интерфейса</p>
+    <div class="swatches" id="accentSwatches">
+      <button class="swatch" data-accent="#8b5cf6" style="background:#8b5cf6" title="#8b5cf6"></button>
+      <button class="swatch" data-accent="#6c5ce7" style="background:#6c5ce7" title="#6c5ce7"></button>
+      <button class="swatch" data-accent="#06b6d4" style="background:#06b6d4" title="#06b6d4"></button>
+      <button class="swatch" data-accent="#22c55e" style="background:#22c55e" title="#22c55e"></button>
+      <button class="swatch" data-accent="#f59e0b" style="background:#f59e0b" title="#f59e0b"></button>
+      <button class="swatch" data-accent="#ef4444" style="background:#ef4444" title="#ef4444"></button>
+      <button class="swatch" data-accent="#ec4899" style="background:#ec4899" title="#ec4899"></button>
+    </div>
+  </div>
+  <div class="card" style="animation-delay: 140ms">
+    <div class="row">
+      <div>
+        <h2>Панель навигации на сайтах</h2>
+        <p class="desc" style="margin-bottom:0">Показывать панель при просмотре внешних страниц и выбрать её положение</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="toolbarToggle" aria-label="Показывать панель навигации на сайтах">
+        <span class="slider"></span>
+      </label>
+    </div>
+    <p class="desc" style="margin:16px 0 8px">Положение панели</p>
+    <div class="seg" id="toolbarPositionSeg" style="flex-wrap:wrap">
+      <button class="seg-btn" data-value="top" type="button">Сверху</button>
+      <button class="seg-btn" data-value="bottom" type="button">Снизу</button>
+      <button class="seg-btn" data-value="left" type="button">Слева</button>
+      <button class="seg-btn" data-value="right" type="button">Справа</button>
+    </div>
+  </div>
+  <div class="card" style="animation-delay: 210ms">
+    <div class="row">
+      <div>
+        <h2>Производительность</h2>
+        <p class="desc" style="margin-bottom:0">Отключите анимации, чтобы снизить нагрузку на процессор</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="animationsToggle" aria-label="Включить анимации интерфейса">
+        <span class="slider"></span>
+      </label>
+    </div>
+  </div>
+  <div class="card" style="animation-delay: 280ms">
+    <h2>Обновления</h2>
+    <p class="desc">Текущая версия: <span id="currentVersion">…</span></p>
+    <div class="row">
+      <div>
+        <h2 style="font-size:14px">Проверять обновления при запуске</h2>
+        <p class="desc" style="margin-bottom:0">Автоматически проверять наличие новых версий браузера</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="updatesToggle" aria-label="Проверять обновления при запуске">
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div id="updateInfo" class="desc" style="margin-top:12px;margin-bottom:0;display:none"></div>
+  </div>
+  <div class="card" style="animation-delay: 350ms">
+    <div class="row">
+      <div>
+        <h2>Индекс поиска</h2>
+        <p class="desc" style="margin-bottom:0">Страниц в индексе Ozvyx: <span class="count" id="docCount">…</span></p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="home-btn" id="crawlBtn">Индексировать</button>
+        <button class="danger-btn" id="clearBtn">Очистить индекс</button>
+      </div>
+    </div>
+    <p class="desc" style="margin:10px 0 0">Автоиндексация отключена, чтобы не нагружать процессор. Запускайте обход сайтов вручную.</p>
+    <div class="status" id="status"></div>
+  </div>
+  <div class="card" style="animation-delay: 420ms">
+    <h2>Инкогнито</h2>
+    <div class="row">
+      <div>
+        <h2 style="font-size:14px">Режим инкогнито</h2>
+        <p class="desc" style="margin-bottom:0">В режиме инкогнито браузер не сохраняет историю запросов и не индексирует посещённые страницы</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="incognitoToggle" aria-label="Включить режим инкогнито">
+        <span class="slider"></span>
+      </label>
+    </div>
+  </div>
+  </section>
+  <section class="settings-section" id="section-main" role="tabpanel" aria-labelledby="tab-main" data-section-panel="main" hidden>
+    <div class="card" style="animation-delay: 0ms">
+      <h2>Быстрые сайты</h2>
+      <p class="desc">Настройте плитки на главной странице. Изменения сохраняются сразу.</p>
+      <div class="secret-form">
+        <input id="settingsQuickName" type="text" placeholder="Название" aria-label="Название" autocomplete="off">
+        <input id="settingsQuickUrl" type="text" placeholder="Адрес сайта" aria-label="Адрес сайта" autocomplete="off">
+        <button class="home-btn" id="addQuickSiteBtn" style="background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:none">Добавить</button>
+      </div>
+      <div id="quickList"></div>
+      <div class="status" id="quickStatus"></div>
+    </div>
+  </section>
+  <section class="settings-section" id="section-search" role="tabpanel" aria-labelledby="tab-search" data-section-panel="search" hidden>
+    <div class="card" style="animation-delay: 0ms">
+      <h2>Поиск</h2>
+      <p class="desc">Где искать запросы, которые не похожи на адрес</p>
+      <div class="seg" id="engineSeg">
+        <button class="seg-btn" data-value="ozvyx">Ozvyx (свой индекс)</button>
+        <button class="seg-btn" data-value="google">Google</button>
+      </div>
+    </div>
+  </section>
+  <section class="settings-section" id="section-history" role="tabpanel" aria-labelledby="tab-history" data-section-panel="history" hidden>
+  <div class="card" style="animation-delay: 0ms">
+    <div class="row">
+      <div>
+        <h2>История запросов</h2>
+        <p class="desc" style="margin-bottom:0">Последние запросы к браузеру</p>
+      </div>
+      <button class="danger-btn" id="clearHistoryBtn">Очистить историю</button>
+    </div>
+    <div id="historyList"></div>
+    <div class="status" id="historyStatus"></div>
+  </div>
+  </section>
+  <section class="settings-section" id="section-secrets" role="tabpanel" aria-labelledby="tab-secrets" data-section-panel="secrets" hidden>
+  <div class="card" style="animation-delay: 0ms">
+    <h2>Секреты</h2>
+    <p class="desc">Локальное хранилище паролей и ключей. Данные хранятся только на вашем компьютере в файле secrets.json.</p>
+    <div class="secret-form">
+      <input id="secretName" type="text" placeholder="Название (например, Google)" aria-label="Название секрета" autocomplete="off">
+      <input id="secretValue" type="password" placeholder="Значение" aria-label="Значение секрета" autocomplete="new-password">
+      <button class="home-btn" id="addSecretBtn" style="background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:none">Добавить</button>
+    </div>
+    <div id="secretsList"></div>
+    <div class="status" id="secretsStatus"></div>
+  </div>
+  </section>
+</main>
+<footer class="app-footer">Разработан mixailneAI</footer>
+<script>
+  var API = 'http://127.0.0.1:18765';
+  function postJSON(path, data) {
+    return fetch(API + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data || {})
+    });
+  }
+  function safeRemoteUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+      var parsed = new URL(value.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.href;
+    } catch (e) { return ''; }
+  }
+  function normalizeRemoteUrl(value) {
+    var url = typeof value === 'string' ? value.trim() : '';
+    if (!url) return '';
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^https?:\/\//i.test(url)) return '';
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    return safeRemoteUrl(url);
+  }
+  var currentSettings = { incognito: false, accent: '#8b5cf6', toolbarPosition: 'bottom' };
+
+  function switchSection(name, moveFocus) {
+    document.querySelectorAll('.section-tab').forEach(function (tab) {
+      var selected = tab.dataset.section === name;
+      tab.classList.toggle('active', selected);
+      tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected && moveFocus) tab.focus();
+    });
+    document.querySelectorAll('.settings-section').forEach(function (panel) {
+      panel.hidden = panel.dataset.sectionPanel !== name;
+    });
+    if (name === 'main' && typeof refreshQuickSites === 'function') refreshQuickSites();
+    if (name === 'history' && typeof refreshHistory === 'function') refreshHistory();
+    if (name === 'secrets' && typeof refreshSecrets === 'function') refreshSecrets();
+  }
+  document.querySelectorAll('.section-tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      switchSection(tab.dataset.section, false);
+    });
+    tab.addEventListener('keydown', function (e) {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('.section-tab'));
+      var index = tabs.indexOf(tab);
+      var nextIndex = -1;
+      if (e.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIndex = 0;
+      else if (e.key === 'End') nextIndex = tabs.length - 1;
+      if (nextIndex >= 0) {
+        e.preventDefault();
+        switchSection(tabs[nextIndex].dataset.section, true);
+      }
+    });
+  });
+  switchSection('general', false);
+
+  function applyTheme(theme) {
+    document.body.classList.toggle('light', theme === 'light');
+  }
+  function applyAccent(accent) {
+    if (!accent) return;
+    currentSettings.accent = accent;
+    document.documentElement.style.setProperty('--accent', accent);
+    document.querySelectorAll('#accentSwatches .swatch').forEach(function (sw) {
+      var selected = sw.dataset.accent.toLowerCase() === String(accent).toLowerCase();
+      sw.classList.toggle('active', selected);
+      sw.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      sw.setAttribute('aria-label', 'Accent ' + sw.dataset.accent);
+    });
+  }
+  function setSeg(id, val) {
+    document.querySelectorAll('#' + id + ' .seg-btn').forEach(function (b) {
+      var selected = b.dataset.value === val;
+      b.classList.toggle('active', selected);
+      b.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
+  }
+  function save(params, note) {
+    var p = params;
+    if (p.indexOf('incognito=') === -1) p += '&incognito=' + currentSettings.incognito;
+    if (p.indexOf('accent=') === -1) p += '&accent=' + encodeURIComponent(currentSettings.accent);
+    if (p.indexOf('toolbar_position=') === -1) p += '&toolbar_position=' + currentSettings.toolbarPosition;
+    var data = {};
+    new URLSearchParams(p).forEach(function (value, key) { data[key] = value; });
+    postJSON('/api/settings/set', data).then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      return r.json();
+    }).then(function (s) {
+      currentSettings.incognito = !!s.incognito;
+      currentSettings.toolbarPosition = s.toolbar_position || 'bottom';
+      setSeg('toolbarPositionSeg', currentSettings.toolbarPosition);
+      if (window.__ozvyxSettingsChanged) window.__ozvyxSettingsChanged(s);
+      applyTheme(s.theme);
+      applyAccent(s.accent);
+      document.body.classList.toggle('no-anim', !s.animations);
+      document.getElementById('incognitoToggle').checked = currentSettings.incognito;
+      document.getElementById('updatesToggle').checked = s.check_updates !== false;
+      if (note) document.getElementById('status').textContent = note;
+    }).catch(function () {
+      document.getElementById('status').textContent = 'Не удалось сохранить настройку';
+    });
+  }
+  function bindSeg(id, key) {
+    document.querySelectorAll('#' + id + ' .seg-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        setSeg(id, b.dataset.value);
+        save(key + '=' + encodeURIComponent(b.dataset.value));
+      });
+    });
+  }
+  bindSeg('themeSeg', 'theme');
+  bindSeg('engineSeg', 'search_engine');
+  bindSeg('toolbarPositionSeg', 'toolbar_position');
+
+  document.getElementById('toolbarToggle').addEventListener('change', function (e) {
+    save('show_toolbar=' + e.target.checked);
+  });
+
+  document.getElementById('animationsToggle').addEventListener('change', function (e) {
+    document.body.classList.toggle('no-anim', !e.target.checked);
+    save('animations=' + e.target.checked);
+  });
+
+  document.getElementById('updatesToggle').addEventListener('change', function (e) {
+    save('check_updates=' + e.target.checked);
+  });
+
+  document.querySelectorAll('#accentSwatches .swatch').forEach(function (sw) {
+    sw.addEventListener('click', function () {
+      var hex = sw.dataset.accent;
+      applyAccent(hex);
+      save('accent=' + encodeURIComponent(hex));
+    });
+  });
+
+  document.getElementById('incognitoToggle').addEventListener('change', function (e) {
+    currentSettings.incognito = e.target.checked;
+    save('incognito=' + e.target.checked);
+  });
+
+  function renderQuickSites(items) {
+    var list = document.getElementById('quickList');
+    list.innerHTML = '';
+    if (!items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'desc';
+      empty.textContent = 'Пока нет быстрых сайтов.';
+      list.appendChild(empty);
+      return;
+    }
+    items.forEach(function (item) {
+      var row = document.createElement('div');
+      row.className = 'quick-item';
+      var name = document.createElement('span');
+      name.className = 'secret-name';
+      name.textContent = item.name;
+      var url = document.createElement('span');
+      url.className = 'quick-url';
+      url.textContent = item.url;
+      url.title = item.url;
+      var remove = document.createElement('button');
+      remove.className = 'danger-btn';
+      remove.textContent = 'Удалить';
+      remove.style.padding = '4px 12px';
+      remove.addEventListener('click', function () {
+        var status = document.getElementById('quickStatus');
+        status.textContent = '';
+        postJSON('/api/quick/remove', { url: item.url }).then(function (r) {
+          if (!r.ok) throw new Error('Request failed');
+          return r.json();
+        }).then(function (remaining) {
+          renderQuickSites(remaining);
+          status.textContent = 'Сайт удалён';
+        }).catch(function () {
+          status.textContent = 'Не удалось удалить сайт';
+        });
+      });
+      row.appendChild(name);
+      row.appendChild(url);
+      row.appendChild(remove);
+      list.appendChild(row);
+    });
+  }
+  function refreshQuickSites() {
+    var status = document.getElementById('quickStatus');
+    fetch(API + '/api/quick').then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      return r.json();
+    }).then(function (items) {
+      if (!Array.isArray(items)) throw new Error('Invalid response');
+      renderQuickSites(items);
+      status.textContent = '';
+    }).catch(function () {
+      status.textContent = 'Не удалось загрузить быстрые сайты';
+    });
+  }
+  function addQuickSite() {
+    var nameInput = document.getElementById('settingsQuickName');
+    var urlInput = document.getElementById('settingsQuickUrl');
+    var status = document.getElementById('quickStatus');
+    var name = nameInput.value.trim();
+    var url = urlInput.value.trim();
+    if (!name || !url) {
+      status.textContent = 'Введите название и адрес сайта';
+      return;
+    }
+    var normalizedUrl = normalizeRemoteUrl(url);
+    if (!normalizedUrl) {
+      status.textContent = 'Введите корректный адрес http:// или https://';
+      return;
+    }
+    url = normalizedUrl;
+    status.textContent = '';
+    postJSON('/api/quick/add', { name: name, url: url }).then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      return r.json();
+    }).then(function (items) {
+      nameInput.value = '';
+      urlInput.value = '';
+      renderQuickSites(items);
+      status.textContent = 'Сайт добавлен';
+    }).catch(function () {
+      status.textContent = 'Не удалось добавить сайт';
+    });
+  }
+  document.getElementById('addQuickSiteBtn').addEventListener('click', addQuickSite);
+  document.getElementById('settingsQuickName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') document.getElementById('settingsQuickUrl').focus();
+  });
+  document.getElementById('settingsQuickUrl').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') addQuickSite();
+  });
+  function renderHistory(items) {
+    var list = document.getElementById('historyList');
+    list.innerHTML = '';
+    if (!items.length) {
+      var d = document.createElement('div');
+      d.className = 'desc';
+      d.style.margin = '0';
+      d.textContent = 'История пуста';
+      list.appendChild(d);
+      return;
+    }
+    items.slice(0, 10).forEach(function (h) {
+      var row = document.createElement('div');
+      row.className = 'hist-item';
+      var q = document.createElement('span');
+      q.className = 'hist-query';
+      q.textContent = h.query;
+      var ts = document.createElement('span');
+      ts.className = 'hist-ts';
+      if (h.ts) {
+        var ms = h.ts < 1e12 ? h.ts * 1000 : h.ts;
+        ts.textContent = new Date(ms).toLocaleString('ru-RU');
+      }
+      row.appendChild(q);
+      row.appendChild(ts);
+      list.appendChild(row);
+    });
+  }
+  function refreshHistory() {
+    fetch(API + '/api/history').then(function (r) { return r.json(); }).then(renderHistory).catch(function () {});
+  }
+  document.getElementById('clearHistoryBtn').addEventListener('click', function () {
+    postJSON('/api/history/clear').then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      document.getElementById('historyStatus').textContent = 'История очищена';
+      refreshHistory();
+    }).catch(function () {
+      document.getElementById('historyStatus').textContent = 'Не удалось очистить историю';
+    });
+  });
+  function refreshUpdate() {
+    fetch(API + '/api/update').then(function (r) { return r.json(); }).then(function (u) {
+      document.getElementById('currentVersion').textContent = u.current || '—';
+      var info = document.getElementById('updateInfo');
+      if (u.available) {
+        info.innerHTML = '';
+        var span = document.createElement('span');
+        span.textContent = 'Доступна новая версия: ' + (u.version || '') + ' ';
+        var a = document.createElement('a');
+        a.href = u.url;
+        a.textContent = 'Страница релиза';
+        a.style.color = 'var(--accent)';
+        info.appendChild(span);
+        info.appendChild(a);
+        info.style.display = 'block';
+      } else {
+        info.style.display = 'none';
+      }
+    }).catch(function () {});
+  }
+  refreshUpdate();
+
+  document.getElementById('crawlBtn').addEventListener('click', function () {
+    var status = document.getElementById('status');
+    status.textContent = 'Запуск индексации…';
+    postJSON('/api/index/crawl').then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      return r.json();
+    }).then(function (result) {
+      status.textContent = result.started ? 'Индексация запущена вручную' : 'Индексация уже выполняется';
+    }).catch(function () {
+      status.textContent = 'Не удалось запустить индексацию';
+    });
+  });
+
+  document.getElementById('clearBtn').addEventListener('click', function () {
+    postJSON('/api/index/clear').then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      document.getElementById('status').textContent = 'Индекс очищен';
+      refreshStats();
+    }).catch(function () {
+      document.getElementById('status').textContent = 'Не удалось очистить индекс';
+    });
+  });
+
+  function refreshStats() {
+    fetch(API + '/api/stats').then(function (r) { return r.json(); }).then(function (d) {
+      document.getElementById('docCount').textContent = d.documents;
+    }).catch(function () {});
+  }
+
+  document.getElementById('brand').addEventListener('click', function () { location.href = 'start.html'; });
+  document.getElementById('homeBtn').addEventListener('click', function () { location.href = 'start.html'; });
+
+  function renderSecrets(secrets) {
+    var list = document.getElementById('secretsList');
+    list.innerHTML = '';
+    if (!secrets.length) {
+      var d = document.createElement('div');
+      d.className = 'desc';
+      d.textContent = 'Пока нет сохранённых секретов.';
+      list.appendChild(d);
+      return;
+    }
+    secrets.forEach(function (s) {
+      var row = document.createElement('div');
+      row.className = 'secret-item';
+      var name = document.createElement('span');
+      name.className = 'secret-name';
+      name.textContent = s.name;
+      name.style.fontWeight = '600';
+      var value = document.createElement('code');
+      value.className = 'secret-value';
+      value.textContent = '••••••••';
+      var showBtn = document.createElement('button');
+      showBtn.className = 'home-btn';
+      showBtn.textContent = 'Показать';
+      showBtn.style.padding = '4px 12px';
+      var shown = false;
+      showBtn.addEventListener('click', function () {
+        if (shown) {
+          shown = false;
+          value.textContent = '••••••••';
+          showBtn.textContent = 'Показать';
+          return;
+        }
+        fetch(API + '/api/secrets/reveal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: s.name })
+        }).then(function (r) {
+          if (!r.ok) throw new Error('Request failed');
+          return r.json();
+        }).then(function (data) {
+          shown = true;
+          value.textContent = data.value || '';
+          showBtn.textContent = 'Скрыть';
+        }).catch(function () {
+          document.getElementById('secretsStatus').textContent = 'Не удалось показать секрет';
+        });
+      });
+      var delBtn = document.createElement('button');
+      delBtn.className = 'danger-btn';
+      delBtn.textContent = 'Удалить';
+      delBtn.style.padding = '4px 12px';
+      delBtn.addEventListener('click', function () {
+        var status = document.getElementById('secretsStatus');
+        status.textContent = '';
+        fetch(API + '/api/secrets/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: s.name })
+        }).then(function (r) {
+          if (!r.ok) throw new Error('Request failed');
+          return r.json();
+        }).then(function (secrets) {
+          renderSecrets(secrets);
+          status.textContent = 'Секрет удалён';
+        }).catch(function () {
+          status.textContent = 'Не удалось удалить секрет';
+        });
+      });
+      row.appendChild(name);
+      row.appendChild(value);
+      row.appendChild(showBtn);
+      row.appendChild(delBtn);
+      list.appendChild(row);
+    });
+  }
+  function refreshSecrets() {
+    var status = document.getElementById('secretsStatus');
+    fetch(API + '/api/secrets').then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      return r.json();
+    }).then(function (secrets) {
+      if (!Array.isArray(secrets)) throw new Error('Invalid response');
+      renderSecrets(secrets);
+      status.textContent = '';
+    }).catch(function () {
+      status.textContent = 'Не удалось загрузить секреты';
+    });
+  }
+  document.getElementById('addSecretBtn').addEventListener('click', function () {
+    var name = document.getElementById('secretName').value.trim();
+    var value = document.getElementById('secretValue').value;
+    var status = document.getElementById('secretsStatus');
+    if (!name || !value) {
+      status.textContent = 'Введите название и значение';
+      return;
+    }
+    status.textContent = '';
+    fetch(API + '/api/secrets/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name, value: value })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Request failed');
+      return r.json();
+    }).then(function (secrets) {
+      if (!Array.isArray(secrets)) throw new Error('Invalid response');
+      document.getElementById('secretName').value = '';
+      document.getElementById('secretValue').value = '';
+      renderSecrets(secrets);
+      status.textContent = 'Секрет добавлен';
+    }).catch(function () {
+      status.textContent = 'Не удалось добавить секрет';
+    });
+  });
+  fetch(API + '/api/settings').then(function (r) { return r.json(); }).then(function (s) {
+    applyTheme(s.theme);
+    setSeg('themeSeg', s.theme);
+    setSeg('engineSeg', s.search_engine);
+    setSeg('toolbarPositionSeg', s.toolbar_position || 'bottom');
+    document.getElementById('toolbarToggle').checked = s.show_toolbar;
+    document.getElementById('animationsToggle').checked = s.animations;
+    document.getElementById('updatesToggle').checked = s.check_updates !== false;
+    document.body.classList.toggle('no-anim', !s.animations);
+    currentSettings.incognito = !!s.incognito;
+    currentSettings.toolbarPosition = s.toolbar_position || 'bottom';
+    document.getElementById('incognitoToggle').checked = currentSettings.incognito;
+    applyAccent(s.accent);
+  }).catch(function () {});
+  refreshStats();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+/target
+/dist
+/OzvyxBrowser-1.0.0.zip
+**/*.rs.bk
+*.pdb

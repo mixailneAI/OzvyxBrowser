@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Поиск — OzvyxBrowser</title>
+<link rel="icon" href="/assets/ozvyx-browser.ico">
+<style>  :root {
+    --bg1: #23232e; --bg2: #15151b; --bg3: #0e0e12;
+    --fg: #e4e4e7; --muted: #8a8a93; --faint: #92929c;
+    --card: rgba(255,255,255,0.04); --card-hover: rgba(255,255,255,0.07);
+    --border: rgba(255,255,255,0.07); --input: rgba(255,255,255,0.05);
+    --accent: #8b5cf6; --accent2: #06b6d4; --on-accent: #fff;
+    --accent-strong: #7c3aed; --accent2-strong: #0e7490;
+    --link: #8b7bff;
+    --shadow: 0 8px 24px rgba(0,0,0,0.35);
+    --shadow-soft: 0 8px 24px rgba(0,0,0,0.25);
+    --cinema-bg: #000; --cinema-surface: #222; --cinema-hover: #333;
+    --cinema-border: #444; --cinema-fg: #fff; --cinema-muted: #c7c7cf;
+    --cinema-contrast-bg: #fff; --cinema-contrast-fg: #111;
+    --z-header: 100; --z-suggestions: 200; --z-fullscreen: 1000;
+  }
+  body#ozvyx-search.light {
+    --bg1: #e9e9f0; --bg2: #f4f4f8; --bg3: #ffffff;
+    --fg: #1c1c22; --muted: #5a5a64; --faint: #65656f;
+    --card: rgba(0,0,0,0.03); --card-hover: rgba(0,0,0,0.05);
+    --border: rgba(0,0,0,0.08); --input: rgba(0,0,0,0.04);
+    --link: #5b21b6;
+    --shadow: 0 8px 24px rgba(0,0,0,0.12);
+    --shadow-soft: 0 8px 24px rgba(0,0,0,0.10);
+  }
+  html { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+  html::-webkit-scrollbar { width: 10px; height: 10px; }
+  html::-webkit-scrollbar-track { background: transparent; }
+  html::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; }
+  html, body#ozvyx-search { margin: 0; min-height: 100vh; min-height: 100dvh; }
+  body#ozvyx-search {
+    background: radial-gradient(circle at 50% 0%, var(--bg1), var(--bg2) 55%, var(--bg3));
+    font-family: 'Segoe UI', sans-serif; color: var(--fg);
+    transition: color .3s;
+    scrollbar-width: thin; scrollbar-color: var(--accent) transparent;
+  }
+  #ozvyx-search, #ozvyx-search * { box-sizing: border-box; }
+  #ozvyx-search ::-webkit-scrollbar { width: 10px; height: 10px; }
+  #ozvyx-search ::-webkit-scrollbar-track { background: transparent; }
+  #ozvyx-search ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; }
+  #ozvyx-search :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  #ozvyx-search header {
+    position: sticky; top: 0; z-index: var(--z-header);
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 18px 28px; max-width: 860px; margin: 0 auto;
+    animation: headerIn .45s cubic-bezier(.2,.8,.2,1) backwards;
+    background: color-mix(in srgb, var(--bg2) 88%, transparent);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  #ozvyx-search .brand {
+    font-size: 22px; font-weight: 700; letter-spacing: -0.5px; cursor: pointer;
+    background: linear-gradient(90deg,
+      color-mix(in srgb, var(--accent) 85%, var(--fg)),
+      color-mix(in srgb, var(--accent2) 85%, var(--fg)));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  #ozvyx-search form { display: flex; gap: 8px; flex: 1; min-width: 240px; position: relative; }
+  #ozvyx-search .search-field { position: relative; flex: 1; min-width: 0; }
+  #ozvyx-search .search-field input { width: 100%; }
+  #ozvyx-search .suggestions {
+    display: none; position: absolute; inset: calc(100% + 6px) 0 auto 0;
+    max-height: 280px; overflow-y: auto; overflow-x: hidden;
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+    z-index: var(--z-suggestions); box-shadow: var(--shadow);
+    animation: dropIn .18s ease backwards;
+  }
+  #ozvyx-search .suggestion-item {
+    padding: 10px 14px; font-size: 14px; cursor: pointer; color: var(--fg);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #ozvyx-search .suggestion-item:hover,
+  #ozvyx-search .suggestion-item.active { background: var(--card-hover); }
+  #ozvyx-search input {
+    flex: 1; min-width: 0; height: 44px;
+    background: var(--input); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 12px;
+    padding: 0 14px; font-size: 15px; font-family: inherit; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  #ozvyx-search input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+
+  #ozvyx-search .btn {
+    min-height: 44px; padding: 0 18px;
+    background: var(--input); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 12px; font-size: 14px; font-weight: 500; cursor: pointer;
+    font-family: inherit; line-height: 1.2; box-shadow: none; appearance: none;
+    text-align: center; text-decoration: none;
+    transition: background .15s, color .15s, border-color .15s, filter .15s, transform .1s;
+  }
+  #ozvyx-search .btn:hover { background: var(--card-hover); transform: translateY(-1px); }
+  #ozvyx-search .btn:active { transform: scale(0.97); }
+  #ozvyx-search .btn-primary {
+    background: linear-gradient(135deg, var(--accent-strong), var(--accent2-strong));
+    color: var(--on-accent); border-color: transparent; font-weight: 600;
+  }
+  #ozvyx-search .btn-primary:hover {
+    background: linear-gradient(135deg, var(--accent-strong), var(--accent2-strong));
+    filter: brightness(1.12);
+  }
+  #ozvyx-search .icon-btn {
+    width: 44px; min-width: 44px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  }
+  #ozvyx-search .icon-btn svg { width: 18px; height: 18px; }
+  #ozvyx-search nav { display: flex; gap: 8px; flex-wrap: wrap; }
+  #ozvyx-search main { max-width: 860px; margin: 0 auto; padding: 8px 28px 40px; }
+  #ozvyx-search .status { color: var(--muted); font-size: 15px; padding: 30px 0; animation: fade .4s ease both; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes cinemaIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+  @keyframes headerIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+  @keyframes tabsIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes dropIn { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+
+  #ozvyx-search .card {
+    display: flex; gap: 12px; align-items: flex-start;
+    padding: 16px 18px; margin-bottom: 12px; text-decoration: none;
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    transition: background .15s, border-color .15s, transform .15s, box-shadow .15s;
+    animation: rise .35s ease both; animation-delay: calc(var(--i, 0) * 40ms);
+    content-visibility: auto; contain-intrinsic-size: 140px;
+  }
+  #ozvyx-search .card:hover {
+    background: var(--card-hover);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    transform: translateY(-2px); box-shadow: var(--shadow-soft);
+  }
+  #ozvyx-search .card .avatar {
+    width: 36px; height: 36px; border-radius: 9px; flex: 0 0 auto;
+    object-fit: cover; background: var(--input);
+  }
+  #ozvyx-search .card .info { flex: 1; min-width: 0; }
+  #ozvyx-search .card h2 {
+    margin: 0 0 6px; font-size: 18px; color: var(--link); font-weight: 600;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere;
+  }
+  #ozvyx-search .card p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+  #ozvyx-search .card .url { font-size: 12px; color: var(--faint); margin: -2px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #ozvyx-search .tabs { display: flex; gap: 8px; max-width: 860px; margin: 0 auto; padding: 0 28px 14px; flex-wrap: wrap; animation: tabsIn .4s cubic-bezier(.2,.8,.2,1) backwards; }
+  #ozvyx-search .tab {
+    min-height: 44px; height: auto; padding: 8px 18px;
+    transition: background .2s, color .2s, border-color .2s, transform .1s;
+  }
+  #ozvyx-search .tab:hover { color: var(--fg); transform: translateY(-1px); }
+  #ozvyx-search .tab[aria-selected="true"] {
+    background: linear-gradient(135deg, var(--accent-strong), var(--accent2-strong));
+    color: var(--on-accent); border-color: transparent;
+  }
+  #ozvyx-search .tab[aria-selected="true"]:hover { color: var(--on-accent); }
+
+  #ozvyx-search .images-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 12px; }
+  #ozvyx-search .image-card {
+    display: block; border-radius: 12px; overflow: hidden; border: 1px solid var(--border);
+    background: var(--card); text-decoration: none;
+    animation: rise .35s ease both; animation-delay: calc(var(--i, 0) * 40ms);
+    transition: transform .15s, border-color .15s;
+    content-visibility: auto; contain-intrinsic-size: 180px;
+  }
+  #ozvyx-search .image-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+  #ozvyx-search .image-card img { width: 100%; height: 130px; object-fit: cover; display: block; background: var(--input); }
+  #ozvyx-search .image-card .cap { padding: 8px 10px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #ozvyx-search .video-card { display: flex; gap: 14px; }
+  #ozvyx-search .video-card .thumb { width: 168px; height: 94px; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: var(--input); }
+  #ozvyx-search .video-card .meta { font-size: 12px; color: var(--faint); margin-top: 4px; }
+  #ozvyx-search .badge {
+    display: inline-block; font-size: 11px; font-weight: 600;
+    background: linear-gradient(135deg, var(--accent-strong), var(--accent2-strong));
+    color: var(--on-accent); border-radius: 6px; padding: 2px 8px; margin-left: 8px; vertical-align: middle;
+  }
+  #ozvyx-search .video-card .fullscreen-btn {
+    align-self: center; flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px; padding: 0;
+    font-size: 22px; line-height: 1; font-weight: 400;
+  }
+
+  body#ozvyx-search.video-fullscreen-open { overflow: hidden; }
+  #ozvyx-search .video-fullscreen-overlay {
+    display: none; position: fixed; inset: 0; z-index: var(--z-fullscreen);
+    width: 100%; height: 100%; padding: 16px;
+    flex-direction: column; gap: 12px;
+    background: var(--cinema-bg); color: var(--cinema-fg); overscroll-behavior: contain;
+  }
+  #ozvyx-search .video-fullscreen-overlay.is-open { display: flex; animation: cinemaIn .2s ease both; }
+  #ozvyx-search .video-fullscreen-overlay:fullscreen,
+  #ozvyx-search .video-fullscreen-overlay:-webkit-full-screen { display: flex; width: 100%; height: 100%; background: var(--cinema-bg); }
+  #ozvyx-search .video-fullscreen-top { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+  #ozvyx-search .video-fullscreen-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+  #ozvyx-search .video-fullscreen-close {
+    flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px; padding: 0;
+    border: 1px solid var(--cinema-border); border-radius: 10px;
+    background: var(--cinema-surface); color: var(--cinema-fg); font-size: 26px; line-height: 1;
+  }
+  #ozvyx-search .video-fullscreen-close:hover { background: var(--cinema-hover); }
+  #ozvyx-search .video-fullscreen-content { display: flex; flex: 1; min-height: 0; align-items: center; justify-content: center; }
+  #ozvyx-search .video-fullscreen-content video { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--cinema-bg); }
+  #ozvyx-search .video-fullscreen-fallback { max-width: 760px; text-align: center; }
+  #ozvyx-search .video-fullscreen-fallback img { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto 16px; border-radius: 10px; object-fit: contain; }
+  #ozvyx-search .video-fullscreen-fallback p { color: var(--cinema-muted); line-height: 1.5; }
+  #ozvyx-search .video-fullscreen-fallback a {
+    display: inline-block; margin-top: 8px; padding: 10px 16px; border-radius: 10px;
+    background: var(--cinema-contrast-bg); color: var(--cinema-contrast-fg); text-decoration: none; font-weight: 600;
+  }
+
+  #ozvyx-search .skeleton-card { pointer-events: none; }
+  #ozvyx-search .skeleton-avatar,
+  #ozvyx-search .skeleton-line,
+  #ozvyx-search .skeleton-thumb {
+    background: linear-gradient(90deg, var(--input) 25%, var(--card-hover) 50%, var(--input) 75%);
+    background-size: 200% 100%; animation: shimmer 1.2s linear infinite;
+  }
+  #ozvyx-search .skeleton-avatar { width: 36px; height: 36px; border-radius: 9px; flex: 0 0 auto; }
+  #ozvyx-search .skeleton-thumb { height: 130px; }
+  #ozvyx-search .image-card .skeleton-line { margin: 10px; }
+  #ozvyx-search .skeleton-info { flex: 1; min-width: 0; }
+  #ozvyx-search .skeleton-line { height: 12px; border-radius: 6px; margin: 8px 0; }
+  #ozvyx-search .skeleton-title { height: 16px; width: 70%; }
+  #ozvyx-search .skeleton-short { width: 45%; }
+  #ozvyx-search .video-preload { display: none !important; }
+  body#ozvyx-search.no-anim, body#ozvyx-search.no-anim *, body#ozvyx-search.no-anim *::before, body#ozvyx-search.no-anim *::after { animation: none !important; transition: none !important; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *:hover, *:active { transform: none !important; }
+    #ozvyx-search, #ozvyx-search *, #ozvyx-search *::before, #ozvyx-search *::after {
+      animation: none !important; transition: none !important; scroll-behavior: auto !important;
+    }
+  }
+  @media (max-width: 600px) {
+    #ozvyx-search header { padding: 14px 16px; gap: 10px; }
+    #ozvyx-search form { min-width: 100%; }
+    #ozvyx-search nav { width: 100%; }
+    #ozvyx-search main, #ozvyx-search .tabs { padding-left: 16px; padding-right: 16px; }
+    #ozvyx-search .card { padding: 14px; gap: 10px; }
+    #ozvyx-search .video-card { flex-direction: column; }
+    #ozvyx-search .video-card .thumb { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+    #ozvyx-search .video-card .fullscreen-btn { align-self: flex-end; }
+    #ozvyx-search .images-grid { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); }
+  }
+</style>
+</head>
+<body id="ozvyx-search">
+<header>
+  <div class="brand" id="brand" role="link" tabindex="0">Ozvyx</div>
+  <form id="f">
+    <div class="search-field">
+      <input id="q" type="text" placeholder="Поиск на Ozvyx" aria-label="Поиск на Ozvyx" autocomplete="off" role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false">
+      <div id="suggestions" class="suggestions" role="listbox"></div>
+    </div>
+    <button class="btn btn-primary icon-btn" type="submit" aria-label="Поиск" title="Поиск"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
+  </form>
+  <nav aria-label="Навигация браузера">
+    <button class="btn icon-btn" id="back" type="button" aria-label="Назад" title="Назад"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button class="btn icon-btn" id="home" type="button" aria-label="Домой" title="Домой"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></button>
+    <button class="btn icon-btn" id="settingsBtn" type="button" aria-label="Настройки" title="Настройки"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a2 2 0 1 1-2.83 2.83V9a1.65 1.65 0 0 0-1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  </nav>
+</header>
+<div class="tabs" id="searchTabs" role="tablist" aria-label="Типы результатов">
+  <button class="btn tab" id="tab-all" type="button" role="tab" aria-selected="true" aria-controls="results" tabindex="0" data-mode="all">Все</button>
+  <button class="btn tab" id="tab-images" type="button" role="tab" aria-selected="false" aria-controls="results" tabindex="-1" data-mode="images">Картинки</button>
+  <button class="btn tab" id="tab-videos" type="button" role="tab" aria-selected="false" aria-controls="results" tabindex="-1" data-mode="videos">Видео</button>
+</div>
+<main id="results" role="tabpanel" aria-labelledby="tab-all"><div class="status" role="status">Загрузка...</div></main>
+<div id="videoFullscreen" class="video-fullscreen-overlay" role="dialog" aria-modal="true" aria-label="Полноэкранный просмотр видео" aria-hidden="true">
+  <div class="video-fullscreen-top">
+    <div id="videoFullscreenTitle" class="video-fullscreen-title"></div>
+    <button id="videoFullscreenClose" class="btn video-fullscreen-close" type="button" aria-label="Закрыть полноэкранный просмотр">×</button>
+  </div>
+  <div id="videoFullscreenContent" class="video-fullscreen-content"></div>
+</div>
+<script>
+  var results = document.getElementById('results');
+  var input = document.getElementById('q');
+  var suggBox = document.getElementById('suggestions');
+  var API = 'http://127.0.0.1:18765';
+  function safeRemoteUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+      var parsed = new URL(value.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.href;
+    } catch (e) { return ''; }
+  }
+  function navigateRemote(value) {
+    var url = safeRemoteUrl(value);
+    if (!url) return false;
+    if (window.__ozvyxNavigate) window.__ozvyxNavigate(url);
+    else location.href = url;
+    return true;
+  }
+  var currentMode = 'all';
+  var currentQuery = '';
+  var suggestTimer = null;
+  var suggestBlurTimer = null;
+  var suggestGeneration = 0;
+  var searchGeneration = 0;
+  var searchEngine = 'ozvyx';
+  var suggestItems = [];
+  var activeSuggestion = -1;
+  var videoFullscreen = document.getElementById('videoFullscreen');
+  var videoFullscreenTitle = document.getElementById('videoFullscreenTitle');
+  var videoFullscreenContent = document.getElementById('videoFullscreenContent');
+  var videoFullscreenClose = document.getElementById('videoFullscreenClose');
+  var videoResults = [];
+  var activeVideoIndex = -1;
+  var videoFullscreenReturnFocus = null;
+  var preloadThumbnail = null;
+  var preloadVideo = null;
+  var preloadKey = '';
+
+  input.addEventListener('input', function () {
+    clearTimeout(suggestTimer);
+    clearTimeout(suggestBlurTimer);
+    var generation = ++suggestGeneration;
+    var q = input.value.trim();
+    if (q.length < 2) { hideSuggestions(); return; }
+    suggestTimer = setTimeout(function () { fetchSuggestions(q, generation); }, 200);
+  });
+
+  input.addEventListener('focus', function () {
+    clearTimeout(suggestBlurTimer);
+  });
+
+  input.addEventListener('blur', function () {
+    suggestGeneration++;
+    clearTimeout(suggestBlurTimer);
+    suggestBlurTimer = setTimeout(function () {
+      if (document.activeElement !== input && !suggBox.contains(document.activeElement)) hideSuggestions();
+    }, 150);
+  });
+
+  function fetchSuggestions(q, generation) {
+    fetch(API + '/api/suggest?q=' + encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (items) {
+        if (generation !== suggestGeneration || q !== input.value.trim()) return;
+        if (!Array.isArray(items)) { hideSuggestions(); return; }
+        showSuggestions(items);
+      })
+      .catch(function () {
+        if (generation === suggestGeneration) hideSuggestions();
+      });
+  }
+
+  function showSuggestions(items) {
+    suggBox.innerHTML = '';
+    suggestItems = items;
+    activeSuggestion = -1;
+    if (!items.length) { hideSuggestions(); return; }
+    items.forEach(function (item, index) {
+      var d = document.createElement('div');
+      d.id = 'ozvyx-suggestion-' + index;
+      d.className = 'suggestion-item';
+      d.setAttribute('role', 'option');
+      d.setAttribute('aria-selected', 'false');
+      d.textContent = item.title;
+      d.addEventListener('mouseenter', function () { setActiveSuggestion(index); });
+      d.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        navigateSuggestion(item);
+      });
+      suggBox.appendChild(d);
+    });
+    suggBox.style.display = 'block';
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  function setActiveSuggestion(index) {
+    var elements = suggBox.querySelectorAll('.suggestion-item');
+    if (!elements.length) return;
+    activeSuggestion = (index + elements.length) % elements.length;
+    elements.forEach(function (el, i) {
+      var active = i === activeSuggestion;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (active) {
+        input.setAttribute('aria-activedescendant', el.id);
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+  }
+
+  function moveActiveSuggestion(delta) {
+    if (!suggestItems.length) return;
+    if (activeSuggestion < 0) setActiveSuggestion(delta > 0 ? 0 : suggestItems.length - 1);
+    else setActiveSuggestion(activeSuggestion + delta);
+  }
+
+  function googleSearch(q) {
+    navigateRemote('https://www.google.com/search?q=' + encodeURIComponent(q));
+  }
+
+  function openQuery(q) {
+    if (searchEngine === 'google') googleSearch(q);
+    else location.href = 'search.html?q=' + encodeURIComponent(q);
+  }
+
+  function navigateSuggestion(item) {
+    if (!item) return;
+    hideSuggestions();
+    if (item.type === 'query') {
+      openQuery(item.title || '');
+    } else if (item.type === 'page' && typeof item.url === 'string' && item.url.indexOf('ozvyx://article/') === 0) {
+      location.href = API + '/article.html?id=' + encodeURIComponent(item.url.substring('ozvyx://article/'.length));
+    } else if (item.url) {
+      if (!navigateRemote(item.url)) openQuery(item.title || item.url);
+    }
+  }
+
+  function hideSuggestions() {
+    clearTimeout(suggestTimer);
+    clearTimeout(suggestBlurTimer);
+    suggestBlurTimer = null;
+    suggestGeneration++;
+    suggBox.style.display = 'none';
+    suggBox.innerHTML = '';
+    suggestItems = [];
+    activeSuggestion = -1;
+    input.removeAttribute('aria-activedescendant');
+    input.setAttribute('aria-expanded', 'false');
+  }
+
+  input.addEventListener('keydown', function (e) {
+    var open = suggBox.style.display === 'block' && suggestItems.length > 0;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && open) {
+      e.preventDefault();
+      moveActiveSuggestion(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter' && open && activeSuggestion >= 0 && suggestItems[activeSuggestion]) {
+      e.preventDefault();
+      navigateSuggestion(suggestItems[activeSuggestion]);
+    } else if (e.key === 'Escape') {
+      hideSuggestions();
+    }
+  });
+
+  function selectSearchTab(tab, runSearch) {
+    document.querySelectorAll('#searchTabs .tab').forEach(function (t) {
+      var selected = t === tab;
+      t.setAttribute('aria-selected', selected ? 'true' : 'false');
+      t.tabIndex = selected ? 0 : -1;
+    });
+    currentMode = tab.dataset.mode;
+    results.setAttribute('aria-labelledby', tab.id);
+    if (runSearch && currentQuery) search(currentQuery);
+  }
+
+  document.querySelectorAll('#searchTabs .tab').forEach(function (tab) {
+    tab.addEventListener('click', function () { selectSearchTab(tab, true); });
+    tab.addEventListener('keydown', function (e) {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('#searchTabs .tab'));
+      var index = tabs.indexOf(tab);
+      var next = null;
+      if (e.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
+      else if (e.key === 'ArrowLeft') next = tabs[(index - 1 + tabs.length) % tabs.length];
+      else if (e.key === 'Home') next = tabs[0];
+      else if (e.key === 'End') next = tabs[tabs.length - 1];
+      if (next) {
+        e.preventDefault();
+        selectSearchTab(next, true);
+        next.focus();
+      }
+    });
+  });
+
+  function applyTheme(theme) {
+    document.body.classList.toggle('light', theme === 'light');
+  }
+
+  document.getElementById('brand').addEventListener('click', function () { location.href = 'start.html'; });
+  document.getElementById('brand').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      location.href = 'start.html';
+    }
+  });
+  document.getElementById('home').addEventListener('click', function () { location.href = 'start.html'; });
+  document.getElementById('back').addEventListener('click', function () { history.back(); });
+  document.getElementById('settingsBtn').addEventListener('click', function () { location.href = 'settings.html'; });
+  videoFullscreenClose.addEventListener('click', closeVideoFullscreen);
+  document.addEventListener('fullscreenchange', handleVideoFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleVideoFullscreenChange);
+  document.addEventListener('keydown', function (e) {
+    if (!videoFullscreen.classList.contains('is-open')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeVideoFullscreen();
+      return;
+    }
+    trapVideoFullscreenFocus(e);
+  });
+
+  document.getElementById('f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = input.value.trim();
+    if (q) openQuery(q);
+  });
+
+  function status(text) {
+    cancelVideoPreload();
+    results.innerHTML = '';
+    results.removeAttribute('aria-busy');
+    var d = document.createElement('div');
+    d.className = 'status';
+    d.setAttribute('role', 'status');
+    d.textContent = text;
+    results.appendChild(d);
+  }
+
+  function showSkeleton(kind) {
+    cancelVideoPreload();
+    results.innerHTML = '';
+    results.setAttribute('aria-busy', 'true');
+    var count = kind === 'images' ? 8 : 5;
+    var grid = null;
+    if (kind === 'images') {
+      grid = document.createElement('div');
+      grid.className = 'images-grid';
+    }
+    for (var i = 0; i < count; i++) {
+      var card = document.createElement('div');
+      card.className = kind === 'images' ? 'image-card skeleton-card' : 'card skeleton-card';
+      card.style.setProperty('--i', Math.min(i, 8));
+      if (kind === 'images') {
+        card.innerHTML = '<div class="skeleton-thumb"></div><div class="skeleton-line"></div>';
+      } else {
+        card.innerHTML = '<div class="skeleton-avatar"></div><div class="info skeleton-info"><div class="skeleton-line skeleton-title"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-short"></div></div>';
+      }
+      if (grid) grid.appendChild(card);
+      else results.appendChild(card);
+    }
+    if (grid) results.appendChild(grid);
+  }
+
+  function escapeXml(value) {
+    return String(value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c];
+    });
+  }
+  function makeAvatar(url) {
+    var domain = '';
+    try { domain = new URL(url).hostname; } catch (e) { domain = url; }
+    domain = domain.replace(/^www\./, '');
+    var letter = escapeXml((domain.charAt(0) || '?').toUpperCase());
+    var hash = 0;
+    for (var i = 0; i < domain.length; i++) hash = domain.charCodeAt(i) + ((hash << 5) - hash);
+    var hue = Math.abs(hash) % 360;
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">' +
+      '<rect width="36" height="36" rx="9" fill="hsl(' + hue + ',65%,45%)"/>' +
+      '<text x="18" y="24" font-family="sans-serif" font-size="18" font-weight="600" fill="#fff" text-anchor="middle">' + letter + '</text></svg>';
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+  }
+
+  function render(items, query) {
+    results.innerHTML = '';
+    results.removeAttribute('aria-busy');
+    items = items.filter(function (item) {
+      if (!item || typeof item.url !== 'string') return false;
+      return item.url.indexOf('ozvyx://article/') === 0 || !!safeRemoteUrl(item.url);
+    });
+    if (!items.length) {
+      status('Ничего не найдено по запросу «' + query + '». Ozvyx пока не знает таких страниц — посещайте сайты, и он запомнит их для поиска.');
+      return;
+    }
+    items.forEach(function (item, i) {
+      var a = document.createElement('a');
+      a.className = 'card';
+      a.style.setProperty('--i', Math.min(i, 8));
+      var rawUrl = item.url;
+      var isArticle = rawUrl.indexOf('ozvyx://article/') === 0;
+      var remoteUrl = isArticle ? '' : safeRemoteUrl(rawUrl);
+      a.href = isArticle
+        ? 'article.html?id=' + encodeURIComponent(rawUrl.substring('ozvyx://article/'.length))
+        : remoteUrl;
+      var h = document.createElement('h2');
+      h.textContent = item.title;
+      var u = document.createElement('div');
+      u.className = 'url';
+      u.textContent = item.url;
+      if (isArticle) {
+        var badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'Ozvyx';
+        h.appendChild(badge);
+      }
+      var p = document.createElement('p');
+      p.textContent = item.snippet;
+      var avatar = document.createElement('img');
+      avatar.className = 'avatar';
+      avatar.alt = '';
+      avatar.loading = 'lazy';
+      var domain = '';
+      if (remoteUrl) {
+        try { domain = new URL(remoteUrl).hostname; } catch (e) {}
+      }
+      if (domain) {
+        avatar.src = 'https://' + domain + '/favicon.ico';
+        avatar.onerror = function () {
+          avatar.onerror = null;
+          avatar.src = makeAvatar(item.url);
+        };
+      } else {
+        avatar.src = makeAvatar(item.url);
+      }
+      var info = document.createElement('div');
+      info.className = 'info';
+      info.appendChild(h);
+      info.appendChild(u);
+      info.appendChild(p);
+      a.appendChild(avatar);
+      a.appendChild(info);
+      results.appendChild(a);
+    });
+  }
+
+  function search(q) {
+    currentQuery = q;
+    var generation = ++searchGeneration;
+    var mode = currentMode;
+    if (mode === 'all' && searchEngine === 'google') { googleSearch(q); return; }
+    if (mode === 'images') { imageSearch(q, generation); return; }
+    if (mode === 'videos') { videoSearch(q, generation); return; }
+    showSkeleton('all');
+    fetch(API + '/api/websearch?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (items) {
+      if (generation !== searchGeneration || mode !== currentMode) return;
+      if (!Array.isArray(items)) { status('Сервер вернул ошибку, попробуйте ещё раз'); return; }
+      if (items.length) {
+        render(items, q);
+      } else {
+        localSearch(q, generation);
+      }
+    }).catch(function () {
+      if (generation === searchGeneration) localSearch(q, generation);
+    });
+  }
+
+  function imageSearch(q, generation) {
+    if (generation !== searchGeneration) return;
+    showSkeleton('images');
+    fetch(API + '/api/images?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (items) {
+      if (generation !== searchGeneration) return;
+      if (!Array.isArray(items)) { status('Сервер вернул ошибку, попробуйте ещё раз'); return; }
+      results.innerHTML = '';
+      results.removeAttribute('aria-busy');
+      if (!items.length) { status('Картинки не найдены'); return; }
+      var grid = document.createElement('div');
+      grid.className = 'images-grid';
+      items.forEach(function (item, i) {
+        if (!item) return;
+        var a = document.createElement('a');
+        a.className = 'image-card';
+        var pageUrl = safeRemoteUrl(item.page_url || item.image);
+        var imageUrl = safeRemoteUrl(item.thumbnail || item.image);
+        if (!pageUrl && !imageUrl) return;
+        if (pageUrl) a.href = pageUrl;
+        else a.setAttribute('aria-disabled', 'true');
+        a.style.setProperty('--i', Math.min(i, 8));
+        var img = document.createElement('img');
+        img.src = imageUrl || makeAvatar(item.title || '');
+        img.alt = item.title || '';
+        img.loading = 'lazy';
+        var cap = document.createElement('div');
+        cap.className = 'cap';
+        cap.textContent = item.title;
+        a.appendChild(img);
+        a.appendChild(cap);
+        grid.appendChild(a);
+      });
+      results.appendChild(grid);
+    }).catch(function () {
+      if (generation === searchGeneration) status('Не удалось загрузить картинки');
+    });
+  }
+
+  function videoPageUrl(item) {
+    if (!item) return '';
+    var candidate = item.url || (item.id ? 'https://www.youtube.com/watch?v=' + encodeURIComponent(item.id) : '');
+    return safeRemoteUrl(candidate);
+  }
+
+  function videoThumbnail(item) {
+    if (!item) return '';
+    var candidate = item.thumbnail || (item.id ? 'https://i.ytimg.com/vi/' + encodeURIComponent(item.id) + '/hqdefault.jpg' : '');
+    return safeRemoteUrl(candidate);
+  }
+
+  function isDirectMediaUrl(value) {
+    var safe = safeRemoteUrl(value);
+    if (!safe) return false;
+    try {
+      var url = new URL(safe);
+      return /\.(mp4|webm)$/i.test(url.pathname);
+    } catch (e) { return false; }
+  }
+
+  function getDirectMediaUrl(item) {
+    var candidates = [
+      item.media_url, item.mediaUrl, item.direct_url, item.directUrl,
+      item.direct_media_url, item.directMediaUrl, item.video_url, item.videoUrl,
+      item.stream_url, item.streamUrl, item.contentUrl, item.content_url,
+      item.media, item.src, item.url
+    ];
+    if (item.media && typeof item.media === 'object') {
+      candidates.push(item.media.url, item.media.src);
+    }
+    for (var i = 0; i < candidates.length; i++) {
+      if (isDirectMediaUrl(candidates[i])) return safeRemoteUrl(candidates[i]);
+    }
+    return '';
+  }
+
+  function cancelVideoPreload() {
+    if (preloadThumbnail) {
+      preloadThumbnail.onload = null;
+      preloadThumbnail.onerror = null;
+      preloadThumbnail = null;
+    }
+    if (preloadVideo) {
+      try {
+        preloadVideo.pause();
+        preloadVideo.removeAttribute('src');
+        preloadVideo.load();
+      } catch (e) {}
+      if (preloadVideo.parentNode) preloadVideo.parentNode.removeChild(preloadVideo);
+      preloadVideo = null;
+    }
+    preloadKey = '';
+  }
+
+  function preloadNextVideo(items, index) {
+    var next = items && index >= 0 ? items[index + 1] : null;
+    if (!next) { cancelVideoPreload(); return; }
+    var thumbUrl = videoThumbnail(next);
+    var mediaUrl = getDirectMediaUrl(next);
+    var key = videoPageUrl(next) + '|' + thumbUrl + '|' + mediaUrl;
+    if (key === preloadKey) return;
+    cancelVideoPreload();
+    preloadKey = key;
+    if (thumbUrl) {
+      var image = new Image();
+      image.src = thumbUrl;
+      preloadThumbnail = image;
+    }
+    if (mediaUrl) {
+      var preload = document.createElement('video');
+      preload.className = 'video-preload';
+      preload.preload = 'none';
+      preload.setAttribute('preload', 'none');
+      preload.src = mediaUrl;
+      preload.setAttribute('aria-hidden', 'true');
+      preload.style.display = 'none';
+      document.body.appendChild(preload);
+      preloadVideo = preload;
+    }
+  }
+
+  function isVideoFullscreenActive() {
+    var element = document.fullscreenElement || document.webkitFullscreenElement ||
+      document.mozFullScreenElement || document.msFullscreenElement;
+    return element === videoFullscreen || !!(element && videoFullscreen.contains(element));
+  }
+
+  function requestVideoFullscreen() {
+    var request = videoFullscreen.requestFullscreen || videoFullscreen.webkitRequestFullscreen ||
+      videoFullscreen.mozRequestFullScreen || videoFullscreen.msRequestFullscreen;
+    if (!request) return;
+    try {
+      var promise = request.call(videoFullscreen, { navigationUI: 'hide' });
+      if (promise && promise.catch) promise.catch(function () {});
+    } catch (e) {}
+  }
+
+  function exitVideoFullscreen() {
+    var exit = document.exitFullscreen || document.webkitExitFullscreen ||
+      document.mozCancelFullScreen || document.msExitFullscreen;
+    if (!exit) return;
+    try {
+      var promise = exit.call(document);
+      if (promise && promise.catch) promise.catch(function () {});
+    } catch (e) {}
+  }
+
+  function handleVideoFullscreenChange() {
+    if (!isVideoFullscreenActive() && videoFullscreen.classList.contains('is-open')) {
+      hideVideoFullscreen();
+    }
+  }
+
+  function trapVideoFullscreenFocus(e) {
+    if (e.key !== 'Tab') return;
+    var nodes = videoFullscreen.querySelectorAll('button, a[href], video[controls], [tabindex]:not([tabindex="-1"])');
+    var focusable = Array.prototype.filter.call(nodes, function (el) {
+      return !el.disabled && el.getClientRects().length > 0;
+    });
+    if (!focusable.length) {
+      e.preventDefault();
+      videoFullscreenClose.focus();
+      return;
+    }
+    var first = focusable[0];
+    var last = focusable[focusable.length - 1];
+    var active = document.activeElement;
+    if (!videoFullscreen.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function hideVideoFullscreen() {
+    var returnFocus = videoFullscreenReturnFocus;
+    videoFullscreenReturnFocus = null;
+    videoFullscreen.classList.remove('is-open');
+    videoFullscreen.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('video-fullscreen-open');
+    var playing = videoFullscreenContent.querySelector('video');
+    if (playing && playing.pause) playing.pause();
+    videoFullscreenContent.innerHTML = '';
+    videoFullscreenTitle.textContent = '';
+    activeVideoIndex = -1;
+    if (returnFocus && returnFocus.focus && document.contains(returnFocus)) returnFocus.focus();
+    else input.focus();
+  }
+
+  function closeVideoFullscreen() {
+    var wasFullscreen = isVideoFullscreenActive();
+    hideVideoFullscreen();
+    if (wasFullscreen) exitVideoFullscreen();
+  }
+
+  function showVideoFallback(item, message) {
+    videoFullscreenContent.innerHTML = '';
+    var fallback = document.createElement('div');
+    fallback.className = 'video-fullscreen-fallback';
+    var image = document.createElement('img');
+    image.src = videoThumbnail(item) || makeAvatar(item.title || item.id || '');
+    image.alt = item.title || '';
+    image.onerror = function () { image.style.display = 'none'; };
+    fallback.appendChild(image);
+    var pageUrl = videoPageUrl(item);
+    var note = document.createElement('p');
+    note.textContent = message || (pageUrl
+      ? 'Прямая видеозапись недоступна. Откройте оригинальную страницу.'
+      : 'Прямая видеозапись недоступна.');
+    fallback.appendChild(note);
+    if (pageUrl) {
+      var link = document.createElement('a');
+      link.href = pageUrl;
+      link.textContent = 'Открыть видео на сайте';
+      link.addEventListener('click', function (e) {
+        e.preventDefault();
+        closeVideoFullscreen();
+        navigateRemote(pageUrl);
+      });
+      fallback.appendChild(link);
+    }
+    videoFullscreenContent.appendChild(fallback);
+  }
+
+  function openVideoFullscreen(item, index) {
+    if (!item) return;
+    hideSuggestions();
+    if (!videoFullscreen.classList.contains('is-open')) videoFullscreenReturnFocus = document.activeElement;
+    if (typeof index !== 'number') index = videoResults.indexOf(item);
+    activeVideoIndex = index;
+    videoFullscreenTitle.textContent = item.title || 'Видео';
+    videoFullscreenContent.innerHTML = '';
+    videoFullscreen.classList.add('is-open');
+    videoFullscreen.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('video-fullscreen-open');
+    var mediaUrl = getDirectMediaUrl(item);
+    var video = null;
+    if (mediaUrl) {
+      video = document.createElement('video');
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.src = mediaUrl;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('webkit-playsinline', '');
+      video.addEventListener('error', function () {
+        if (videoFullscreen.classList.contains('is-open')) {
+          showVideoFallback(item, 'Не удалось воспроизвести прямую видеозапись. Откройте оригинальную страницу.');
+        }
+      });
+      videoFullscreenContent.appendChild(video);
+    } else {
+      showVideoFallback(item);
+    }
+    preloadNextVideo(videoResults, activeVideoIndex);
+    videoFullscreenClose.focus();
+    requestVideoFullscreen();
+    if (video && video.play) {
+      var playPromise = video.play();
+      if (playPromise && playPromise.catch) playPromise.catch(function () {});
+    }
+  }
+
+  function videoSearch(q, generation) {
+    if (generation !== searchGeneration) return;
+    showSkeleton('videos');
+    fetch(API + '/api/videos?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (items) {
+      if (generation !== searchGeneration) return;
+      if (!Array.isArray(items)) { status('Сервер вернул ошибку, попробуйте ещё раз'); return; }
+      items = items.filter(function (item) { return item && typeof item === 'object'; });
+      videoResults = items;
+      results.innerHTML = '';
+      results.removeAttribute('aria-busy');
+      if (!items.length) { status('Видео не найдены'); return; }
+      items.forEach(function (item, i) {
+        var a = document.createElement('a');
+        a.className = 'card video-card';
+        var pageUrl = videoPageUrl(item);
+        if (pageUrl) a.href = pageUrl;
+        else a.setAttribute('aria-disabled', 'true');
+        a.style.setProperty('--i', Math.min(i, 8));
+        var img = document.createElement('img');
+        img.className = 'thumb';
+        img.src = videoThumbnail(item) || makeAvatar(item.title || item.id || '');
+        img.alt = '';
+        img.loading = 'lazy';
+        var info = document.createElement('div');
+        info.className = 'info';
+        var h = document.createElement('h2');
+        h.textContent = item.title;
+        if (item.source) {
+          var sourceBadge = document.createElement('span');
+          sourceBadge.className = 'badge';
+          sourceBadge.textContent = item.source;
+          h.appendChild(sourceBadge);
+        }
+        info.appendChild(h);
+        var meta = document.createElement('div');
+        meta.className = 'meta';
+        var parts = [];
+        if (item.uploader) parts.push(item.uploader);
+        if (item.duration) parts.push(item.duration);
+        if (item.views) parts.push(item.views + ' просмотров');
+        meta.textContent = parts.join(' · ');
+        info.appendChild(meta);
+        var fullscreenButton = document.createElement('button');
+        fullscreenButton.type = 'button';
+        fullscreenButton.className = 'btn fullscreen-btn';
+        fullscreenButton.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5"/><path d="M16 3h5v5"/><path d="M8 21H3v-5"/><path d="M16 21h5v-5"/></svg>';
+        fullscreenButton.title = 'Полноэкранный просмотр';
+        fullscreenButton.setAttribute('aria-label', 'Полноэкранный просмотр: ' + (item.title || 'видео'));
+        fullscreenButton.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          openVideoFullscreen(item, i);
+        });
+        a.addEventListener('mouseenter', function () { preloadNextVideo(items, i); });
+        a.addEventListener('focusin', function () { preloadNextVideo(items, i); });
+        a.appendChild(img);
+        a.appendChild(info);
+        a.appendChild(fullscreenButton);
+        results.appendChild(a);
+      });
+      preloadNextVideo(items, 0);
+    }).catch(function () {
+      if (generation === searchGeneration) status('Не удалось загрузить видео');
+    });
+  }
+
+  function localSearch(q, generation) {
+    if (generation !== searchGeneration) return;
+    showSkeleton('all');
+    fetch(API + '/api/search?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (items) {
+      if (generation !== searchGeneration) return;
+      if (!Array.isArray(items)) { status('Сервер вернул ошибку, попробуйте ещё раз'); return; }
+      render(items, q);
+    }).catch(function () {
+      if (generation === searchGeneration) status('Поиск недоступен. Перезапустите браузер.');
+    });
+  }
+
+  var params = new URLSearchParams(location.search);
+  var mode = params.get('mode');
+  if (mode === 'images' || mode === 'videos') {
+    document.querySelectorAll('#searchTabs .tab').forEach(function (t) {
+      if (t.dataset.mode === mode) selectSearchTab(t, false);
+    });
+  }
+  var query = params.get('q') || '';
+  input.value = query;
+  function startSearch() {
+    if (query) search(query);
+    else status('Введите поисковый запрос выше');
+  }
+
+  fetch(API + '/api/settings').then(function (r) { return r.json(); }).then(function (s) {
+    if (s) {
+      searchEngine = s.search_engine === 'google' ? 'google' : 'ozvyx';
+      applyTheme(s.theme);
+      document.body.classList.toggle('no-anim', !s.animations);
+      if (typeof s.accent === 'string' && /^#[0-9a-f]{6}$/i.test(s.accent)) {
+        document.documentElement.style.setProperty('--accent', s.accent);
+      }
+    }
+    startSearch();
+  }).catch(startSearch);
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+[package]
+name = "OzvyxBrowser"
+version = "1.0.0"
+edition = "2024"
+build = "build.rs"
+
+[features]
+default = []
+native-renderer = ["dep:fontdue"]
+
+[dependencies]
+tao = "0.38"
+wry = "0.58.2"
+serde_json = "1"
+ureq = { version = "2", features = ["charset"] }
+url = "2.5.9"
+fontdue = { version = "0.9", optional = true }
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_Threading", "Win32_UI_HiDpi"] }
