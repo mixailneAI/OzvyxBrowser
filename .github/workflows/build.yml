@@ -12,14 +12,13 @@ jobs:
   build:
     name: Build on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
 
     steps:
-      # The repository uses SHA-256 object IDs, which runner git cannot read.
-      # Keep the API archive checkout and verify the extracted source.
       - name: Download source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,6 +83,7 @@ jobs:
   windows-installer:
     name: Build Windows EXE installer
     runs-on: windows-latest
+    timeout-minutes: 360
     steps:
       # SHA-256 repositories cannot be checked out by runner git; use the
       # same verified archive flow as the matrix build.
@@ -225,6 +225,7 @@ jobs:
     needs: [build, windows-installer]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
+    timeout-minutes: 360
     permissions:
       contents: write
     steps:
