@@ -102,7 +102,7 @@ pub fn web_search(query: &str) -> Vec<SearchResult> {
     results
 }
 
-fn web_search_uncached(query: &str) -> Vec<SearchResult> {
+pub(crate) fn web_search_uncached(query: &str) -> Vec<SearchResult> {
     let agent = http_agent();
     let url = format!(
         "https://html.duckduckgo.com/html/?q={}",
@@ -183,21 +183,10 @@ fn extract_uddg(href: &str) -> Option<String> {
     Some(percent_decode(&href[start..end]))
 }
 
-pub fn autocomplete(query: &str) -> Vec<String> {
-    static CACHE: Cache<String> = OnceLock::new();
-
+pub(crate) fn autocomplete_uncached(query: &str) -> Vec<String> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let key = query.to_lowercase();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(map) = cache.lock()
-        && let Some((ts, values)) = map.get(&key)
-        && ts.elapsed() < std::time::Duration::from_secs(300)
-    {
-        return values.clone();
-    }
-
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .resolver(crate::engine::resolve_socket_addrs)
@@ -230,6 +219,25 @@ pub fn autocomplete(query: &str) -> Vec<String> {
         }
     }
     out.truncate(6);
+    out
+}
+
+pub fn autocomplete(query: &str) -> Vec<String> {
+    static CACHE: Cache<String> = OnceLock::new();
+
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    let key = query.to_lowercase();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(map) = cache.lock()
+        && let Some((ts, values)) = map.get(&key)
+        && ts.elapsed() < std::time::Duration::from_secs(300)
+    {
+        return values.clone();
+    }
+
+    let out = autocomplete_uncached(query);
     if !out.is_empty()
         && let Ok(mut map) = cache.lock()
     {
@@ -611,17 +619,17 @@ pub fn video_search(query: &str) -> Vec<VideoResult> {
     results
 }
 
-fn video_search_uncached(query: &str) -> Vec<VideoResult> {
+pub(crate) fn video_search_uncached(query: &str) -> Vec<VideoResult> {
     let video_query = format!("{} видео", query);
     let (tx_web, rx_web) = std::sync::mpsc::channel::<(u8, Vec<SearchResult>)>();
     std::thread::scope(|s| {
         let tx_main = tx_web.clone();
         s.spawn(move || {
-            let _ = tx_main.send((0, web_search(query)));
+            let _ = tx_main.send((0, web_search_uncached(query)));
         });
         let tx_video = tx_web.clone();
         s.spawn(move || {
-            let _ = tx_video.send((1, web_search(&video_query)));
+            let _ = tx_video.send((1, web_search_uncached(&video_query)));
         });
     });
     drop(tx_web);

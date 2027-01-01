@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="OzvyxBrowser — быстрый, лёгкий и приватный браузер для Windows, Linux и macOS.">
+  <meta name="theme-color" content="#0b0b12">
+  <title>OzvyxBrowser — браузер без лишнего</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="ambient-orb ambient-orb-one"></span>
+    <span class="ambient-orb ambient-orb-two"></span>
+    <span class="ambient-grid"></span>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="OzvyxBrowser — на главную">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M7 9.5 16 4l9 5.5v13L16 28l-9-5.5v-13Z" stroke="currentColor" stroke-width="2"/><path d="m11 12 5-3 5 3v8l-5 3-5-3v-8Z" fill="currentColor"/></svg>
+        </span>
+        <span>Ozvyx<span class="brand-dot">.</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Основная навигация">
+        <a href="#features">Возможности</a>
+        <a href="#downloads">Скачать</a>
+        <a href="#privacy">Приватность</a>
+      </nav>
+      <a class="header-cta" href="#downloads">Получить браузер <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero container" id="top">
+      <div class="hero-copy reveal">
+        <div class="eyebrow"><span class="status-dot"></span> OzvyxBrowser <span class="eyebrow-separator">/</span> 1.0.0</div>
+        <h1>Браузер<br><span class="gradient-text">без лишнего.</span></h1>
+        <p class="hero-lead">Быстрый доступ к интернету, аккуратные вкладки и приватный режим. Без лишних зависимостей и компромиссов с удобством.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#downloads">Скачать бесплатно <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="#features">Как это работает</a>
+        </div>
+        <div class="hero-meta" aria-label="Основные технологии">
+          <span><i class="meta-dot meta-dot-violet"></i> WebView2</span>
+          <span><i class="meta-dot meta-dot-cyan"></i> Открытый код</span>
+          <span><i class="meta-dot meta-dot-white"></i> Windows · Linux · macOS</span>
+        </div>
+      </div>
+
+      <div class="hero-visual reveal" aria-label="Предпросмотр интерфейса OzvyxBrowser">
+        <div class="browser-shell">
+          <div class="browser-topbar">
+            <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="browser-tab"><span class="tab-favicon"></span><span>Новая вкладка</span><span class="tab-close">×</span></div>
+            <div class="browser-tab browser-tab-add"><span>+</span></div>
+            <div class="browser-tab-spacer"></div>
+            <div class="window-control">—</div><div class="window-control">□</div><div class="window-control window-control-close">×</div>
+          </div>
+          <div class="browser-addressbar">
+            <span class="address-icon" aria-hidden="true">⌕</span>
+            <span class="address-text">Поиск или адрес</span>
+            <span class="address-badge">Go</span>
+          </div>
+          <div class="browser-page">
+            <div class="page-glow" aria-hidden="true"></div>
+            <div class="page-greeting">Добрый день<span class="greeting-dot">.</span></div>
+            <div class="page-search"><span>Куда отправимся?</span><span class="search-arrow">→</span></div>
+            <div class="page-tiles" aria-hidden="true">
+              <div class="page-tile"><span class="tile-icon tile-icon-violet">W</span><span>Википедия</span></div>
+              <div class="page-tile"><span class="tile-icon tile-icon-cyan">GH</span><span>GitHub</span></div>
+              <div class="page-tile"><span class="tile-icon tile-icon-pink">▶</span><span>YouTube</span></div>
+              <div class="page-tile page-tile-add">+</div>
+            </div>
+          </div>
+        </div>
+        <div class="floating-card floating-card-privacy"><span class="floating-icon">◇</span><span><strong>Инкогнито</strong><small>отдельный приватный профиль</small></span></div>
+        <div class="floating-card floating-card-fast"><span class="floating-icon floating-icon-cyan">ϟ</span><span><strong>Без лишнего</strong><small>быстрый холодный запуск</small></span></div>
+      </div>
+    </section>
+
+    <section class="stats container reveal" aria-label="Ключевые возможности">
+      <div><strong>1.0</strong><span>стабильный релиз</span></div>
+      <div><strong>3</strong><span>операционные системы</span></div>
+      <div><strong>100%</strong><span>открытый код</span></div>
+      <div><strong>∞</strong><span>вкладок для ваших дел</span></div>
+    </section>
+
+    <section class="section container" id="features">
+      <div class="section-heading reveal">
+        <div class="eyebrow">ВОЗМОЖНОСТИ</div>
+        <h2>Всё нужное.<br><span class="muted-title">Ничего лишнего.</span></h2>
+        <p>OzvyxBrowser собран вокруг скорости, понятного интерфейса и контроля над собственными данными.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card reveal">
+          <div class="feature-icon feature-icon-violet" aria-hidden="true">◇</div>
+          <h3>Приватный режим</h3>
+          <p>Отдельный приватный профиль без общих cookies, хранилища и доступа к сохранённой истории.</p>
+          <span class="feature-index">01</span>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon feature-icon-cyan" aria-hidden="true">⌘</div>
+          <h3>Удобные вкладки</h3>
+          <p>Быстрое переключение, закрытые вкладки и панель навигации там, где вам удобно.</p>
+          <span class="feature-index">02</span>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon feature-icon-pink" aria-hidden="true">⌕</div>
+          <h3>Поиск без суеты</h3>
+          <p>Локальный индекс и веб-поиск в одном аккуратном интерфейсе без лишних окон.</p>
+          <span class="feature-index">03</span>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon feature-icon-white" aria-hidden="true">ϟ</div>
+          <h3>Лёгкий и быстрый</h3>
+          <p>Минимальный набор зависимостей, плавный интерфейс и внимание к слабым компьютерам.</p>
+          <span class="feature-index">04</span>
+        </article>
+      </div>
+    </section>
+
+    <section class="section container downloads-section" id="downloads">
+      <div class="section-heading reveal">
+        <div class="eyebrow">СКАЧАТЬ</div>
+        <h2>Выберите свою систему.</h2>
+        <p>Установщики для Windows, Linux и macOS. Файлы публикуются вместе с релизом.</p>
+      </div>
+      <div class="download-grid" id="download-list" aria-live="polite">
+        <div class="download-loading">Подготавливаем установщики…</div>
+      </div>
+      <div class="fallback-links" id="download-fallback">
+        <a href="https://github.com/mixailneAI/OzvyxBrowser/releases/latest" target="_blank" rel="noopener noreferrer">Последний релиз на GitHub <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/mixailneAI/OzvyxBrowser/tree/main/installers" target="_blank" rel="noopener noreferrer">Папка установщиков <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <section class="section container privacy-section" id="privacy">
+      <div class="privacy-card reveal">
+        <div>
+          <div class="eyebrow">ПРИВАТНОСТЬ</div>
+          <h2>Данные остаются вашими.</h2>
+          <p>Инкогнито-вкладки используют отдельный приватный профиль. Интерфейс становится монохромным, а цвет сайта остаётся нетронутым.</p>
+        </div>
+        <ul class="privacy-list">
+          <li><span>✓</span> Нет общего cookies и site storage</li>
+          <li><span>✓</span> История и индекс не сохраняются</li>
+          <li><span>✓</span> Закладки и секреты недоступны</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand footer-brand" href="#top"><span class="brand-mark" aria-hidden="true">◇</span><span>Ozvyx<span class="brand-dot">.</span></span></a>
+      <p>Сделано с вниманием к деталям. <span>© 2026 mixailneAI</span></p>
+      <a href="https://github.com/mixailneAI/OzvyxBrowser" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </footer>
+  <script src="app.js" defer></script>
+</body>
+</html>

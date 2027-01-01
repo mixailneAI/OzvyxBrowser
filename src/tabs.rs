@@ -51,6 +51,7 @@ pub enum TabEvent {
         search_engine: Option<String>,
         accent: Option<String>,
         animations: Option<bool>,
+        incognito: Option<bool>,
     },
     /// Панель запросила навигацию в основном WebView.
     ContentAction { action: String },

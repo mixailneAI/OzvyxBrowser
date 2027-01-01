@@ -286,3 +286,74 @@ jobs:
             }
             Write-Output "Published installers/$fileName to main"
           }
+
+  pages:
+    name: Deploy GitHub Pages
+    needs: publish-installer
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf source source.tar.gz
+          gh api "repos/${{ github.repository }}/tarball/${{ github.sha }}" > source.tar.gz
+          test -s source.tar.gz
+          mkdir source
+          tar -xzf source.tar.gz -C source --strip-components=1
+          test -f source/pages/index.html
+
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: OzvyxBrowser-*-Setup
+          path: source/installers
+          merge-multiple: true
+
+      - name: Build Pages site
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/pages/installers
+          cp pages/index.html pages/styles.css pages/app.js dist/pages/
+          cp installers/OzvyxBrowser-Setup-* dist/pages/installers/
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+
+          root = Path('dist/pages')
+          files = []
+          for file in sorted((root / 'installers').glob('OzvyxBrowser-Setup-*')):
+              files.append({
+                  'name': file.name,
+                  'size': file.stat().st_size,
+                  'url': f'installers/{file.name}',
+              })
+          (root / 'downloads.json').write_text(
+              json.dumps(files, ensure_ascii=False, indent=2),
+              encoding='utf-8',
+          )
+          PY
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: source/dist/pages
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

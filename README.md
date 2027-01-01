@@ -11,7 +11,7 @@ OzvyxBrowser is a lightweight desktop browser built with Rust, Tao, and WebView2
 
 ## Features
 
-- Multiple tabs and incognito tabs with history/index suppression.
+- Multiple tabs with a separate private WebView session for incognito tabs and a monochrome browser interface.
 - Fast local start page with quick sites and search suggestions.
 - Web, image, and video search through the local API.
 - Bookmarks and a dedicated bookmarks page.
@@ -84,6 +84,16 @@ cargo +stable-x86_64-pc-windows-gnu clippy --locked --all-targets -- -D warnings
 
 See [TEST-REPORT.md](TEST-REPORT.md) for the checks performed for this source snapshot and [AUDIT-REPORT.md](AUDIT-REPORT.md) for remaining release considerations.
 
+## GitHub Pages
+
+The `pages/` directory contains the static download site. Build it locally with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-pages.ps1
+```
+
+The output is written to `dist/pages`. CI also deploys the site and its installer files to GitHub Pages; see [pages/README.md](pages/README.md).
+
 ## Documentation
 
 - [Русская документация](docs/README.ru.md)
@@ -97,4 +107,4 @@ See [TEST-REPORT.md](TEST-REPORT.md) for the checks performed for this source sn
 - Issues: https://github.com/mixailneAI/OzvyxBrowser/issues
 - License: [MIT](LICENSE)
 
-OzvyxBrowser uses a loopback API for its internal pages. Server-side web fetching is restricted to public HTTP(S) destinations; users can still deliberately open ordinary intranet sites in WebView. Incognito mode suppresses history and index writes, but it is not a separate browser profile. On Windows, private secret files receive a protected DACL for the current user, SYSTEM, and Administrators before atomic replacement.
+OzvyxBrowser uses a loopback API for its internal pages. Server-side web fetching is restricted to public HTTP(S) destinations; users can still deliberately open ordinary intranet sites in WebView. Incognito tabs use a separate private WebView session; while active, history, the local index, bookmarks, secrets, quick-site data, and API logs are not exposed or written. On Windows, private secret files receive a protected DACL for the current user, SYSTEM, and Administrators before atomic replacement.

@@ -5,6 +5,8 @@
 ### Added
 
 - Tabbed WebView browser with a local start page and quick sites.
+- Separate private WebView session for incognito tabs, monochrome browser chrome, and colored web content.
+- GitHub Pages download site with CI deployment and installer manifests.
 - Local search index plus web, image, and video search APIs.
 - Bookmarks page and toolbar bookmark toggle.
 - Dark/light themes, accent colors, reduced-motion support, and movable navigation toolbar.
@@ -32,7 +34,6 @@
 
 - Automatic update discovery requires a published GitHub release or a changed update channel.
 - Windows publisher signing and SmartScreen reputation require release infrastructure not present in this source snapshot.
-- Incognito mode is not a separate WebView profile.
 - The experimental native renderer is available only through the optional `native-renderer` feature and has not received full interactive testing.
 
 See [RELEASE-NOTES.md](RELEASE-NOTES.md) and [TEST-REPORT.md](TEST-REPORT.md).

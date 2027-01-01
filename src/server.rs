@@ -220,10 +220,13 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
     }
 
     let incognito = state.incognito.load(Ordering::Relaxed);
+    let incognito_forbidden = incognito && incognito_forbidden_path(path);
     let (status, body) = if (!path.starts_with("/api/") && !host_allowed)
         || (path.starts_with("/api/") && !api_allowed)
     {
         (403, "{\"error\":\"forbidden\"}".to_string())
+    } else if incognito_forbidden {
+        (403, "{\"error\":\"incognito_forbidden\"}".to_string())
     } else if method == "GET" && path.starts_with("/api/health") {
         (
             200,
@@ -237,10 +240,18 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         (200, "[]".to_string())
     } else if method == "GET" && path.starts_with("/api/search") {
         let q = query_param(path, "q");
-        let results = state.index.lock().unwrap().search(&q);
-        (200, index::results_to_json(&results))
+        if incognito {
+            (200, "[]".to_string())
+        } else {
+            let results = state.index.lock().unwrap().search(&q);
+            (200, index::results_to_json(&results))
+        }
     } else if method == "GET" && path.starts_with("/api/stats") {
-        let count = state.index.lock().unwrap().len();
+        let count = if incognito {
+            0
+        } else {
+            state.index.lock().unwrap().len()
+        };
         (200, format!("{{\"documents\":{}}}", count))
     } else if method == "POST" && path.starts_with("/api/index/crawl") {
         let started = index::start_crawler(Arc::clone(&state.index), state.index_path.clone());
@@ -267,7 +278,11 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         }
     } else if method == "GET" && path.starts_with("/api/suggest") {
         let q = query_param(path, "q");
-        let local = state.index.lock().unwrap().suggest(&q);
+        let local = if incognito {
+            Vec::new()
+        } else {
+            state.index.lock().unwrap().suggest(&q)
+        };
         let mut items: Vec<serde_json::Value> = local
             .iter()
             .map(|r| {
@@ -278,8 +293,13 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
                 })
             })
             .collect();
+        let suggestions = if incognito {
+            websearch::autocomplete_uncached(&q)
+        } else {
+            websearch::autocomplete(&q)
+        };
         if !q.trim().is_empty() {
-            for suggestion in websearch::autocomplete(&q) {
+            for suggestion in suggestions {
                 if items
                     .iter()
                     .any(|item| item["title"].as_str() == Some(suggestion.as_str()))
@@ -302,7 +322,12 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         (200, websearch::images_to_json(&websearch::image_search(&q)))
     } else if method == "GET" && path.starts_with("/api/videos") {
         let q = query_param(path, "q");
-        (200, websearch::videos_to_json(&websearch::video_search(&q)))
+        let results = if incognito {
+            websearch::video_search_uncached(&q)
+        } else {
+            websearch::video_search(&q)
+        };
+        (200, websearch::videos_to_json(&results))
     } else if method == "GET" && path.starts_with("/api/websearch") {
         let q = query_param(path, "q");
         if !incognito && !q.is_empty() {
@@ -310,7 +335,11 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
             storage::push_history(&mut history, &q);
             storage::save_history(&history, &state.history_path);
         }
-        let results = websearch::web_search(&q);
+        let results = if incognito {
+            websearch::web_search_uncached(&q)
+        } else {
+            websearch::web_search(&q)
+        };
         (200, index::results_to_json(&results))
     } else if method == "POST" && path.starts_with("/api/history/clear") {
         let mut history = state.history.lock().unwrap();
@@ -535,7 +564,9 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         log_path,
         status
     );
-    append_api_log(&state.data_dir, &log_line);
+    if !incognito {
+        append_api_log(&state.data_dir, &log_line);
+    }
 
     let reason = match status {
         200 => "OK",
@@ -718,6 +749,15 @@ fn chrono_free_timestamp() -> String {
     format!("t={}", secs)
 }
 
+fn incognito_forbidden_path(path: &str) -> bool {
+    path.starts_with("/api/index/")
+        || path.starts_with("/api/article")
+        || path.starts_with("/api/history")
+        || path.starts_with("/api/bookmarks")
+        || path.starts_with("/api/secrets")
+        || path.starts_with("/api/quick")
+}
+
 fn is_empty_search_request(path: &str) -> bool {
     [
         "/api/search",
@@ -750,8 +790,8 @@ fn query_param_opt(path: &str, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_API_LOG_BYTES, api_request_allowed, append_api_log, header_value, new_session_token,
-        read_request, request_json_body,
+        MAX_API_LOG_BYTES, api_request_allowed, append_api_log, header_value,
+        incognito_forbidden_path, new_session_token, read_request, request_json_body,
     };
     use std::io::{Cursor, Read};
 
@@ -763,6 +803,35 @@ mod tests {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
             let length = buffer.len().min(1);
             self.inner.read(&mut buffer[..length])
+        }
+    }
+
+    #[test]
+    fn incognito_blocks_personal_data_routes() {
+        for path in [
+            "/api/index/crawl",
+            "/api/article?id=1",
+            "/api/history",
+            "/api/bookmarks",
+            "/api/secrets/reveal",
+            "/api/quick",
+        ] {
+            assert!(
+                incognito_forbidden_path(path),
+                "route should be blocked: {path}"
+            );
+        }
+        for path in [
+            "/api/settings",
+            "/api/settings/set",
+            "/api/search",
+            "/api/suggest",
+            "/api/websearch",
+        ] {
+            assert!(
+                !incognito_forbidden_path(path),
+                "route should remain available: {path}"
+            );
         }
     }
 

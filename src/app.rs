@@ -29,10 +29,13 @@ use crate::{
 type NativeWindow = ();
 
 type ChromeFactory = Box<dyn FnOnce(&Window, &WebView) -> wry::Result<WebView>>;
+pub type IncognitoWebViewFactory =
+    Box<dyn FnOnce(&Window) -> wry::Result<(WebView, Arc<engine::NavigationState>)>>;
 
 pub struct AppContext {
     pub custom_engine: Arc<AtomicBool>,
     pub internal_navigation: Arc<engine::NavigationState>,
+    pub incognito_webview_factory: Option<IncognitoWebViewFactory>,
     pub incognito: Arc<AtomicBool>,
     #[cfg(feature = "native-renderer")]
     pub proxy: EventLoopProxy<TabEvent>,
@@ -44,6 +47,9 @@ pub struct App {
     native_window: Option<NativeWindow>,
     native_active: bool,
     webview: WebView,
+    incognito_webview: Option<WebView>,
+    incognito_navigation: Option<Arc<engine::NavigationState>>,
+    incognito_webview_factory: Option<IncognitoWebViewFactory>,
     chrome_webview: Option<WebView>,
     chrome_factory: Option<ChromeFactory>,
     chrome_init_deadline: Option<std::time::Instant>,
@@ -86,6 +92,9 @@ impl App {
             native_window,
             native_active: false,
             webview,
+            incognito_webview: None,
+            incognito_navigation: None,
+            incognito_webview_factory: context.incognito_webview_factory,
             chrome_webview: None,
             chrome_factory: Some(Box::new(chrome_factory)),
             chrome_init_deadline: None,
@@ -98,6 +107,72 @@ impl App {
             proxy: context.proxy,
             home_url: context.home_url,
             modifiers: ModifiersState::default(),
+        }
+    }
+
+    pub fn initialize(&mut self) {
+        let url = self
+            .tabs
+            .active_tab()
+            .map(|tab| tab.url.clone())
+            .unwrap_or_else(|| self.home_url.clone());
+        self.navigate_with_history(url, false);
+    }
+
+    fn active_webview(&self) -> Option<&WebView> {
+        if self.tabs.active_incognito() {
+            self.incognito_webview.as_ref()
+        } else {
+            Some(&self.webview)
+        }
+    }
+
+    fn active_navigation(&self) -> Option<Arc<engine::NavigationState>> {
+        if self.tabs.active_incognito() {
+            self.incognito_navigation.clone()
+        } else {
+            Some(Arc::clone(&self.internal_navigation))
+        }
+    }
+
+    fn set_active_incognito(&mut self, value: bool) {
+        if self.tabs.active_incognito() == value {
+            return;
+        }
+        self.tabs.toggle_active_incognito();
+        self.incognito.store(value, Ordering::Relaxed);
+        if let Some(url) = self.tabs.active_tab().map(|tab| tab.url.clone()) {
+            self.navigate(url);
+        } else {
+            self.push_tabs_state();
+        }
+    }
+
+    fn ensure_incognito_webview(&mut self) -> bool {
+        if !self.tabs.active_incognito() || self.incognito_webview.is_some() {
+            return true;
+        }
+        let Some(factory) = self.incognito_webview_factory.take() else {
+            return false;
+        };
+        match factory(&self.window) {
+            Ok((webview, navigation)) => {
+                let _ = webview.set_visible(false);
+                self.incognito_webview = Some(webview);
+                self.incognito_navigation = Some(navigation);
+                self.set_webview_bounds(self.window.inner_size());
+                if let Some(webview) = self.incognito_webview.as_ref() {
+                    self.tabs.push_state(webview);
+                }
+                true
+            }
+            Err(error) => {
+                let _ = std::fs::write(
+                    std::env::temp_dir().join("ozvyx-incognito-init.log"),
+                    error.to_string(),
+                );
+                false
+            }
         }
     }
 
@@ -295,6 +370,7 @@ impl App {
                     }
                     "toggle_incognito" => {
                         self.tabs.toggle_active_incognito();
+                        destination = self.tabs.active_tab().map(|tab| tab.url.clone());
                     }
                     "switch" => {
                         destination = self.tabs.set_active(id);
@@ -328,14 +404,20 @@ impl App {
                 search_engine,
                 accent,
                 animations,
-            } => self.apply_chrome_settings(
-                show_toolbar,
-                toolbar_position,
-                theme,
-                search_engine,
-                accent,
-                animations,
-            ),
+                incognito,
+            } => {
+                if let Some(value) = incognito {
+                    self.set_active_incognito(value);
+                }
+                self.apply_chrome_settings(
+                    show_toolbar,
+                    toolbar_position,
+                    theme,
+                    search_engine,
+                    accent,
+                    animations,
+                );
+            }
             TabEvent::ContentAction { action } => self.handle_content_action(&action),
             TabEvent::PageInfo { title, url } => {
                 self.tabs.update_active(title, url);
@@ -392,6 +474,9 @@ impl App {
 
     fn push_tabs_state(&self) {
         self.tabs.push_state(&self.webview);
+        if let Some(webview) = self.incognito_webview.as_ref() {
+            self.tabs.push_state(webview);
+        }
         if let Some(chrome) = self.chrome_webview.as_ref() {
             self.tabs.push_state(chrome);
         }
@@ -402,7 +487,11 @@ impl App {
         if self.native_active {
             return;
         }
-        let _ = self.webview.set_bounds(into_wry_rect(content));
+        let rect = into_wry_rect(content);
+        let _ = self.webview.set_bounds(rect);
+        if let Some(webview) = self.incognito_webview.as_ref() {
+            let _ = webview.set_bounds(rect);
+        }
         if let Some(chrome) = self.chrome_webview.as_ref() {
             crate::chrome_layer::set_chrome_region(chrome, &regions);
         }
@@ -444,22 +533,26 @@ impl App {
     }
 
     fn handle_content_action(&mut self, action: &str) {
+        if action == "focus_address" {
+            if let Some(chrome) = self.chrome_webview.as_ref() {
+                let _ = chrome.evaluate_script(
+                    "if(window.__ozvyxFocusAddress){window.__ozvyxFocusAddress();}",
+                );
+            }
+            return;
+        }
+        let Some(webview) = self.active_webview() else {
+            return;
+        };
         match action {
             "back" => {
-                let _ = self.webview.go_back();
+                let _ = webview.go_back();
             }
             "forward" => {
-                let _ = self.webview.go_forward();
+                let _ = webview.go_forward();
             }
             "reload" => {
-                let _ = self.webview.reload();
-            }
-            "focus_address" => {
-                if let Some(chrome) = self.chrome_webview.as_ref() {
-                    let _ = chrome.evaluate_script(
-                        "if(window.__ozvyxFocusAddress){window.__ozvyxFocusAddress();}",
-                    );
-                }
+                let _ = webview.reload();
             }
             _ => {}
         }
@@ -489,7 +582,7 @@ impl App {
             .as_ref()
             .map(|native| native.state.request_id == request_id)
             .unwrap_or(false);
-        if !is_current {
+        if !is_current || self.tabs.active_incognito() {
             return;
         }
         if !should_use_native(&url, self.custom_engine.load(Ordering::Relaxed)) {
@@ -522,8 +615,14 @@ impl App {
         if !engine::validate_webview_url(url) {
             return;
         }
-        self.internal_navigation.prepare(url);
-        let _ = self.webview.load_url(url);
+        let Some(webview) = self.active_webview() else {
+            return;
+        };
+        let Some(navigation) = self.active_navigation() else {
+            return;
+        };
+        navigation.prepare(url);
+        let _ = webview.load_url(url);
     }
 
     fn navigate(&mut self, url: String) {
@@ -535,7 +634,13 @@ impl App {
         if url.is_empty() || !engine::is_allowed_navigation_url(&url) {
             return;
         }
-        if should_use_native(&url, self.custom_engine.load(Ordering::Relaxed))
+        let incognito = self.tabs.active_incognito();
+        self.incognito.store(incognito, Ordering::Relaxed);
+        if incognito && !self.ensure_incognito_webview() {
+            return;
+        }
+        if !incognito
+            && should_use_native(&url, self.custom_engine.load(Ordering::Relaxed))
             && self.native_window.is_some()
         {
             self.load_native(url, record_history);
@@ -661,6 +766,9 @@ impl App {
         }
         self.native_active = true;
         let _ = self.webview.set_visible(false);
+        if let Some(webview) = self.incognito_webview.as_ref() {
+            let _ = webview.set_visible(false);
+        }
         if let Some(chrome) = self.chrome_webview.as_ref() {
             let _ = chrome.set_visible(false);
         }
@@ -672,7 +780,15 @@ impl App {
     fn show_webview(&mut self) {
         self.native_active = false;
         self.window.set_visible(true);
-        let _ = self.webview.set_visible(true);
+        let incognito = self.tabs.active_incognito();
+        if incognito && self.incognito_webview.is_none() {
+            let _ = self.webview.set_visible(false);
+            return;
+        }
+        let _ = self.webview.set_visible(!incognito);
+        if let Some(webview) = self.incognito_webview.as_ref() {
+            let _ = webview.set_visible(incognito);
+        }
         self.set_webview_bounds(self.window.inner_size());
         if let Some((content, regions)) = self.last_chrome_layout.clone() {
             self.apply_chrome_layout(content, regions);
@@ -711,7 +827,11 @@ impl App {
             width: logical_width,
             height: logical_height - top,
         };
-        let _ = self.webview.set_bounds(into_wry_rect(content));
+        let rect = into_wry_rect(content);
+        let _ = self.webview.set_bounds(rect);
+        if let Some(webview) = self.incognito_webview.as_ref() {
+            let _ = webview.set_bounds(rect);
+        }
         if let Some(chrome) = self.chrome_webview.as_ref() {
             let _ = chrome.set_bounds(wry::Rect {
                 position: PhysicalPosition::new(0, 0).into(),

@@ -132,6 +132,40 @@ fn page_url(file_name: &str) -> String {
     format!("http://127.0.0.1:{}/{}", server::API_PORT, file_name)
 }
 
+fn build_content_webview<F>(
+    window: &tao::window::Window,
+    script: String,
+    ipc_handler: F,
+    navigation: Arc<engine::NavigationState>,
+    incognito: bool,
+) -> wry::Result<wry::WebView>
+where
+    F: Fn(wry::http::Request<String>) + 'static,
+{
+    let navigation_policy = Arc::clone(&navigation);
+    let mut builder = WebViewBuilder::new()
+        .with_url("about:blank")
+        .with_initialization_script(script)
+        .with_ipc_handler(ipc_handler)
+        .with_navigation_handler(move |url| {
+            engine::validate_webview_url(&url) && navigation_policy.allowed(&url)
+        })
+        .with_incognito(incognito)
+        .with_general_autofill_enabled(!incognito)
+        .with_clipboard(!incognito)
+        .with_visible(false)
+        .with_focused(false);
+    if incognito {
+        builder = builder.with_permission_handler(|_| wry::PermissionResponse::Deny);
+    }
+    #[cfg(windows)]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder = builder.with_additional_browser_args(WEBVIEW_BROWSER_ARGS);
+    }
+    builder.build(window)
+}
+
 #[cfg(windows)]
 fn show_startup_splash(window: &tao::window::Window) {
     use windows_sys::Win32::Foundation::RECT;
@@ -286,25 +320,28 @@ fn main() -> wry::Result<()> {
     let search_url = page_url("search.html");
     let settings_url = page_url("settings.html");
     let chrome_url = page_url("chrome.html");
-    let make_chrome_js = |chrome_ui: bool, show_strip: bool, show_toolbar: bool| {
-        chrome::CHROME_JS
-            .replace("__HOME_URL__", &home_url)
-            .replace("__SEARCH_URL__", &search_url)
-            .replace("__SETTINGS_URL__", &settings_url)
-            .replace("__THEME__", &theme)
-            .replace("__ACCENT__", &accent)
-            .replace("__SEARCH_ENGINE__", &search_engine)
-            .replace("__CHROME_UI__", if chrome_ui { "true" } else { "false" })
-            .replace("__SHOW_STRIP__", if show_strip { "true" } else { "false" })
-            .replace(
-                "__SHOW_TOOLBAR__",
-                if show_toolbar { "true" } else { "false" },
-            )
-            .replace("__TOOLBAR_POSITION__", &toolbar_position)
-            .replace("__ANIMATIONS__", if animations { "true" } else { "false" })
-    };
-    let content_js = make_chrome_js(false, false, false);
-    let panel_js = make_chrome_js(true, true, show_toolbar);
+    let make_chrome_js =
+        |chrome_ui: bool, show_strip: bool, show_toolbar: bool, incognito: bool| {
+            chrome::CHROME_JS
+                .replace("__HOME_URL__", &home_url)
+                .replace("__SEARCH_URL__", &search_url)
+                .replace("__SETTINGS_URL__", &settings_url)
+                .replace("__THEME__", &theme)
+                .replace("__ACCENT__", &accent)
+                .replace("__SEARCH_ENGINE__", &search_engine)
+                .replace("__CHROME_UI__", if chrome_ui { "true" } else { "false" })
+                .replace("__INCOGNITO__", if incognito { "true" } else { "false" })
+                .replace("__SHOW_STRIP__", if show_strip { "true" } else { "false" })
+                .replace(
+                    "__SHOW_TOOLBAR__",
+                    if show_toolbar { "true" } else { "false" },
+                )
+                .replace("__TOOLBAR_POSITION__", &toolbar_position)
+                .replace("__ANIMATIONS__", if animations { "true" } else { "false" })
+        };
+    let content_js = make_chrome_js(false, false, false, false);
+    let incognito_content_js = make_chrome_js(false, false, false, true);
+    let panel_js = make_chrome_js(true, true, show_toolbar, false);
 
     let proxy = event_loop.create_proxy();
     let ipc_index = Arc::clone(&index);
@@ -321,6 +358,12 @@ fn main() -> wry::Result<()> {
         let source = req.uri().to_string();
         let internal_source = engine::is_local_api(&source);
         let message_type = v["type"].as_str().unwrap_or("");
+        if message_type != "chrome_settings"
+            && let Some(message_incognito) = v["incognito"].as_bool()
+            && message_incognito != ipc_incognito.load(Ordering::Relaxed)
+        {
+            return;
+        }
         if message_type == "page_info" {
             let candidate = v["url"].as_str().unwrap_or("");
             if !engine::is_allowed_navigation_url(candidate)
@@ -384,7 +427,7 @@ fn main() -> wry::Result<()> {
                 let _ = ipc_proxy.send_event(TabEvent::PageInfo { title, url });
             }
             "bookmark_action" => {
-                if !internal_source {
+                if !internal_source || ipc_incognito.load(Ordering::Relaxed) {
                     return;
                 }
                 let action = v["action"].as_str().unwrap_or("");
@@ -431,6 +474,7 @@ fn main() -> wry::Result<()> {
                 let search_engine = v["search_engine"].as_str().map(str::to_string);
                 let accent = v["accent"].as_str().map(str::to_string);
                 let animations = v["animations"].as_bool();
+                let incognito = v["incognito"].as_bool();
                 let _ = ipc_proxy.send_event(TabEvent::ChromeSettings {
                     show_toolbar,
                     toolbar_position,
@@ -438,6 +482,7 @@ fn main() -> wry::Result<()> {
                     search_engine,
                     accent,
                     animations,
+                    incognito,
                 });
             }
             "content_action" => {
@@ -451,39 +496,33 @@ fn main() -> wry::Result<()> {
     };
 
     let internal_navigation = Arc::new(engine::NavigationState::new());
-    let navigation_policy = Arc::clone(&internal_navigation);
-    let webview_builder = WebViewBuilder::new()
-        .with_url("about:blank")
-        .with_initialization_script(content_js.as_str())
-        .with_ipc_handler(ipc_handler.clone())
-        .with_navigation_handler(move |url| {
-            (engine::validate_webview_url(&url)) && navigation_policy.allowed(&url)
-        })
-        .with_visible(false)
-        .with_focused(false);
-
-    #[cfg(windows)]
-    let webview_builder = {
-        use wry::WebViewBuilderExtWindows;
-        webview_builder.with_additional_browser_args(WEBVIEW_BROWSER_ARGS)
-    };
-    let webview = webview_builder.build(&window)?;
-    let _ = webview.load_url(&home_url);
+    let webview = build_content_webview(
+        &window,
+        content_js.clone(),
+        ipc_handler.clone(),
+        Arc::clone(&internal_navigation),
+        false,
+    )?;
     window.set_title("OzvyxBrowser");
-    let initial_size = window.inner_size();
-    let initial_scale = window.scale_factor();
-    let logical_width = (initial_size.width as f64 / initial_scale) as u32;
-    let logical_height = (initial_size.height as f64 / initial_scale) as u32;
-    let initial_top = 42.min(logical_height);
-    let _ = webview.set_bounds(wry::Rect {
-        position: tao::dpi::LogicalPosition::new(0.0, initial_top as f64).into(),
-        size: tao::dpi::LogicalSize::new(
-            logical_width as f64,
-            (logical_height - initial_top) as f64,
-        )
-        .into(),
-    });
-    let _ = webview.set_visible(true);
+
+    let incognito_factory = {
+        let script = incognito_content_js.clone();
+        let ipc = ipc_handler.clone();
+        move |window: &tao::window::Window| -> wry::Result<(
+            wry::WebView,
+            Arc<engine::NavigationState>,
+        )> {
+            let navigation = Arc::new(engine::NavigationState::new());
+            let webview = build_content_webview(
+                window,
+                script.clone(),
+                ipc.clone(),
+                Arc::clone(&navigation),
+                true,
+            )?;
+            Ok((webview, navigation))
+        }
+    };
 
     let chrome_factory = move |window: &tao::window::Window, parent: &wry::WebView| {
         let panel_builder = WebViewBuilder::new()
@@ -523,12 +562,14 @@ fn main() -> wry::Result<()> {
         app::AppContext {
             custom_engine: Arc::clone(&custom_engine),
             internal_navigation: Arc::clone(&internal_navigation),
+            incognito_webview_factory: Some(Box::new(incognito_factory)),
             incognito: Arc::clone(&incognito),
             #[cfg(feature = "native-renderer")]
             proxy: proxy.clone(),
             home_url: home_url.clone(),
         },
     );
+    application.initialize();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         application.handle_event(event, control_flow);

@@ -11,6 +11,8 @@ pub const CHROME_JS: &str = r#"
   var SEARCH_URL = '__SEARCH_URL__';
   var SEARCH_ENGINE = '__SEARCH_ENGINE__';
   var CHROME_UI = '__CHROME_UI__' === 'true';
+  var INCOGNITO = '__INCOGNITO__' === 'true';
+  var incognitoActive = INCOGNITO;
   var SHOW_STRIP = '__SHOW_STRIP__' === 'true';
   var SHOW_TOOLBAR = '__SHOW_TOOLBAR__' === 'true';
   var toolbarEnabled = SHOW_TOOLBAR;
@@ -27,6 +29,7 @@ pub const CHROME_JS: &str = r#"
 
   function post(msg) {
     try {
+      if (!CHROME_UI && msg.type !== 'chrome_settings') msg.incognito = INCOGNITO;
       if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(JSON.stringify(msg));
     } catch (e) {}
   }
@@ -174,9 +177,6 @@ pub const CHROME_JS: &str = r#"
     post({ type: 'window_action', action: 'drag' });
   });
 
-  var incognitoShade = document.createElement('div');
-  incognitoShade.style.cssText = 'position:fixed;inset:0;display:none;pointer-events:none;--ozvyx-z-top:1001;z-index:var(--ozvyx-z-top);background:rgba(128,128,128,0.12);backdrop-filter:grayscale(1);-webkit-backdrop-filter:grayscale(1);';
-
   function keepActiveTabVisible() {
     var active = tabsBox.querySelector('[aria-selected="true"]');
     if (!active) return;
@@ -232,6 +232,15 @@ pub const CHROME_JS: &str = r#"
     });
   }
 
+  var layoutFrame = 0;
+  function scheduleChromeLayout() {
+    if (layoutFrame) return;
+    layoutFrame = requestAnimationFrame(function () {
+      layoutFrame = 0;
+      refreshChromeLayout();
+    });
+  }
+
   function updateBarVisibility() {
     if (!CHROME_UI) return;
     if (!toolbarEnabled || isInternalPage(pageUrl())) {
@@ -273,7 +282,8 @@ pub const CHROME_JS: &str = r#"
         theme: typeof s.theme === 'string' ? s.theme : null,
         search_engine: typeof s.search_engine === 'string' ? s.search_engine : null,
         accent: typeof s.accent === 'string' ? s.accent : null,
-        animations: typeof s.animations === 'boolean' ? s.animations : null
+        animations: typeof s.animations === 'boolean' ? s.animations : null,
+        incognito: typeof s.incognito === 'boolean' ? s.incognito : null
       });
       return;
     }
@@ -295,6 +305,28 @@ pub const CHROME_JS: &str = r#"
     if (typeof s.toolbar_position === 'string') applyToolbarPosition(s.toolbar_position);
     updateBarVisibility();
   };
+
+  function applyIncognitoUI(active) {
+    incognitoActive = active;
+    if (CHROME_UI) {
+      chromeHost.style.setProperty('filter', active ? 'grayscale(1)' : 'none', 'important');
+      return;
+    }
+    var internal = location.href.indexOf(API + '/') === 0;
+    var root = document.documentElement;
+    root.classList.toggle('ozvyx-incognito', active && internal);
+    var style = document.getElementById('ozvyx-incognito-style');
+    if (active && internal) {
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'ozvyx-incognito-style';
+        style.textContent = 'html.ozvyx-incognito body{filter:grayscale(1);}';
+        (document.head || root).appendChild(style);
+      }
+    } else if (style && style.parentNode) {
+      style.parentNode.removeChild(style);
+    }
+  }
 
   window.__ozvyxSetTabs = function (data) {
     lastTabsData = data;
@@ -367,7 +399,7 @@ pub const CHROME_JS: &str = r#"
       });
       tabsBox.appendChild(d);
     });
-    incognitoShade.style.display = activeIncognito ? 'block' : 'none';
+    applyIncognitoUI(activeIncognito);
     var activeTab = null;
     (data.tabs || []).forEach(function (t) {
       if (t.id === data.active) activeTab = t;
@@ -386,13 +418,6 @@ pub const CHROME_JS: &str = r#"
     applyChromeTheme(LIGHT ? 'light' : 'dark');
     post({ type: 'tabs_init' });
     refreshChromeLayout();
-  }
-
-  function mountIncognitoShade() {
-    if (CHROME_UI) return;
-    var host = document.body || document.documentElement;
-    if (!host) { setTimeout(mountIncognitoShade, 50); return; }
-    if (!incognitoShade.parentNode) host.appendChild(incognitoShade);
   }
 
   function paletteForTheme(light) {
@@ -487,14 +512,15 @@ pub const CHROME_JS: &str = r#"
       '@keyframes ozvyxBarIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}' +
       '@keyframes ozvyxTabIn{from{opacity:0;transform:translateY(5px);}to{opacity:1;transform:translateY(0);}}' +
       '@keyframes ozvyxDropIn{from{opacity:0;transform:translateY(5px) scale(.98);}to{opacity:1;transform:translateY(0) scale(1);}}' +
-      '#ozvyx-chrome-strip{animation:ozvyxStripIn .28s cubic-bezier(.2,.8,.2,1) backwards;}' +
-      '#ozvyx-chrome-bar{animation:ozvyxBarIn .3s cubic-bezier(.2,.8,.2,1) backwards;}' +
+      '#ozvyx-chrome-strip{animation:ozvyxStripIn .28s cubic-bezier(.2,.8,.2,1) backwards;will-change:transform,opacity;}' +
+      '#ozvyx-chrome-bar{animation:ozvyxBarIn .3s cubic-bezier(.2,.8,.2,1) backwards;will-change:transform,opacity;}' +
+      '#ozvyx-tabs-box{scroll-behavior:smooth;}' +
       '#ozvyx-tabs-box::-webkit-scrollbar{display:none;}' +
-      '.ozvyx-tab{transition:background .15s,color .15s,transform .15s,opacity .15s;animation:ozvyxTabIn .22s ease backwards;animation-delay:calc(var(--ozvyx-tab-index,0) * 25ms);}' +
+      '.ozvyx-tab{transition:background .18s ease,color .18s ease,transform .18s cubic-bezier(.2,.8,.2,1),opacity .18s ease;animation:ozvyxTabIn .22s ease backwards;animation-delay:calc(var(--ozvyx-tab-index,0) * 25ms);will-change:transform;}' +
       '.ozvyx-tab:hover{transform:translateY(-1px);}' +
       '.ozvyx-tab-close{transition:background .15s,color .15s,transform .15s;}' +
       '.ozvyx-tab-close:hover{transform:scale(1.12);}' +
-      '#ozvyx-chrome-strip button,#ozvyx-chrome-bar button{transition:background .15s,color .15s,transform .15s;}' +
+      '#ozvyx-chrome-strip button,#ozvyx-chrome-bar button{transition:background .18s ease,color .18s ease,transform .18s cubic-bezier(.2,.8,.2,1);}' +
       '#ozvyx-chrome-strip button:hover,#ozvyx-chrome-bar button:hover{transform:translateY(-1px);}' +
       '#ozvyx-chrome-bar input{transition:border-color .15s,box-shadow .15s;}' +
       '#ozvyx-chrome-suggestions{animation:ozvyxDropIn .18s ease backwards;}' +
@@ -550,7 +576,7 @@ pub const CHROME_JS: &str = r#"
   function updateBookmarkButton() {
     if (!bookmarkBtn) return;
     var url = pageUrl();
-    var eligible = /^https?:\/\//i.test(url) && url.indexOf(API + '/') !== 0;
+    var eligible = !incognitoActive && /^https?:\/\//i.test(url) && url.indexOf(API + '/') !== 0;
     bookmarkBtn.style.display = eligible ? 'flex' : 'none';
     bookmarkUrl = eligible ? url : '';
     bookmarkBtn.innerHTML = bookmarkSaved ? ICONS.bookmarkActive : ICONS.bookmark;
@@ -559,7 +585,7 @@ pub const CHROME_JS: &str = r#"
     bookmarkBtn.setAttribute('aria-label', title);
   }
   function refreshBookmarkState() {
-    if (!CHROME_UI || !bookmarkUrl) return;
+    if (!CHROME_UI || !bookmarkUrl || incognitoActive) return;
     var requestedUrl = bookmarkUrl;
     fetch(API + '/api/bookmarks').then(function (r) { return r.json(); }).then(function (items) {
       if (!Array.isArray(items) || requestedUrl !== bookmarkUrl) return;
@@ -568,7 +594,7 @@ pub const CHROME_JS: &str = r#"
     }).catch(function () {});
   }
   function toggleBookmark() {
-    if (!bookmarkUrl) return;
+    if (!bookmarkUrl || incognitoActive) return;
     var action = bookmarkSaved ? 'remove' : 'add';
     post({ type: 'bookmark_action', action: action, url: bookmarkUrl, title: document.title || bookmarkUrl });
     bookmarkSaved = !bookmarkSaved;
@@ -847,15 +873,14 @@ pub const CHROME_JS: &str = r#"
   function mountChromeUi() {
     mountStrip();
     mountBar();
-    mountIncognitoShade();
     refreshChromeLayout();
   }
   [strip, bar, suggestBox].forEach(function (element) {
-    element.addEventListener('animationend', refreshChromeLayout);
-    element.addEventListener('animationcancel', refreshChromeLayout);
-    element.addEventListener('transitionend', refreshChromeLayout);
+    element.addEventListener('animationend', scheduleChromeLayout);
+    element.addEventListener('animationcancel', scheduleChromeLayout);
+    element.addEventListener('transitionend', scheduleChromeLayout);
   });
-  window.addEventListener('resize', refreshChromeLayout);
+  window.addEventListener('resize', scheduleChromeLayout);
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mountChromeUi);
   } else {

@@ -1,5 +1,13 @@
 /target
 /dist
+/installers/
 /OzvyxBrowser-1.0.0.zip
+/settings.json
+/index.json
+/bookmarks.json
+/secrets.json
+/quick.json
+/history.json
+/api.log*
 **/*.rs.bk
 *.pdb
