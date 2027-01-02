@@ -3,6 +3,7 @@
 mod app;
 mod chrome;
 mod chrome_layer;
+mod downloads;
 mod engine;
 mod html;
 #[cfg(feature = "native-renderer")]
@@ -138,6 +139,7 @@ fn build_content_webview<F>(
     ipc_handler: F,
     navigation: Arc<engine::NavigationState>,
     incognito: bool,
+    download_manager: Arc<Mutex<downloads::DownloadManager>>,
 ) -> wry::Result<wry::WebView>
 where
     F: Fn(wry::http::Request<String>) + 'static,
@@ -163,6 +165,7 @@ where
         use wry::WebViewBuilderExtWindows;
         builder = builder.with_additional_browser_args(WEBVIEW_BROWSER_ARGS);
     }
+    let builder = downloads::attach_download_handlers(builder, download_manager);
     builder.build(window)
 }
 
@@ -270,6 +273,7 @@ fn main() -> wry::Result<()> {
     let update_info = Arc::new(Mutex::new(None));
     let incognito = Arc::new(AtomicBool::new(settings.lock().unwrap().incognito));
     let custom_engine = Arc::new(AtomicBool::new(cfg!(feature = "native-renderer")));
+    let download_manager = Arc::new(Mutex::new(downloads::DownloadManager::new()));
 
     let state = ServerState {
         custom_engine: Arc::clone(&custom_engine),
@@ -280,6 +284,7 @@ fn main() -> wry::Result<()> {
         quick,
         history,
         update_info: Arc::clone(&update_info),
+        downloads: Arc::clone(&download_manager),
         incognito: Arc::clone(&incognito),
         settings_path,
         index_path: index_path.clone(),
@@ -320,6 +325,7 @@ fn main() -> wry::Result<()> {
     let search_url = page_url("search.html");
     let settings_url = page_url("settings.html");
     let bookmarks_url = page_url("bookmarks.html");
+    let downloads_url = page_url("downloads.html");
     let chrome_url = page_url("chrome.html");
     let make_chrome_js =
         |chrome_ui: bool, show_strip: bool, show_toolbar: bool, incognito: bool| {
@@ -328,6 +334,7 @@ fn main() -> wry::Result<()> {
                 .replace("__SEARCH_URL__", &search_url)
                 .replace("__SETTINGS_URL__", &settings_url)
                 .replace("__BOOKMARKS_URL__", &bookmarks_url)
+                .replace("__DOWNLOADS_URL__", &downloads_url)
                 .replace("__THEME__", &theme)
                 .replace("__ACCENT__", &accent)
                 .replace("__SEARCH_ENGINE__", &search_engine)
@@ -504,12 +511,14 @@ fn main() -> wry::Result<()> {
         ipc_handler.clone(),
         Arc::clone(&internal_navigation),
         false,
+        Arc::clone(&download_manager),
     )?;
     window.set_title("OzvyxBrowser");
 
     let incognito_factory = {
         let script = incognito_content_js.clone();
         let ipc = ipc_handler.clone();
+        let download_manager = Arc::clone(&download_manager);
         move |window: &tao::window::Window| -> wry::Result<(
             wry::WebView,
             Arc<engine::NavigationState>,
@@ -521,11 +530,13 @@ fn main() -> wry::Result<()> {
                 ipc.clone(),
                 Arc::clone(&navigation),
                 true,
+                Arc::clone(&download_manager),
             )?;
             Ok((webview, navigation))
         }
     };
 
+    let panel_downloads = Arc::clone(&download_manager);
     let chrome_factory = move |window: &tao::window::Window, parent: &wry::WebView| {
         let panel_builder = WebViewBuilder::new()
             .with_url(chrome_url.as_str())
@@ -545,6 +556,7 @@ fn main() -> wry::Result<()> {
         #[cfg(not(windows))]
         let _ = parent;
 
+        let panel_builder = downloads::attach_download_handlers(panel_builder, panel_downloads);
         panel_builder.build(window)
     };
 

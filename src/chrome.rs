@@ -9,6 +9,7 @@ pub const CHROME_JS: &str = r#"
   var HOME = '__HOME_URL__';
   var SETTINGS = '__SETTINGS_URL__';
   var BOOKMARKS = '__BOOKMARKS_URL__';
+  var DOWNLOADS = '__DOWNLOADS_URL__';
   var SEARCH_URL = '__SEARCH_URL__';
   var SEARCH_ENGINE = '__SEARCH_ENGINE__';
   var CHROME_UI = '__CHROME_UI__' === 'true';
@@ -139,7 +140,8 @@ pub const CHROME_JS: &str = r#"
     minimize: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
     maximize: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>',
     close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-    bookmarks: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>'
+    bookmarks: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+    downloads: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>'
   };
   var windowControls = document.createElement('div');
   windowControls.style.cssText = 'display:flex;align-items:center;align-self:stretch;margin-left:4px;flex:0 0 auto;';
@@ -168,6 +170,7 @@ pub const CHROME_JS: &str = r#"
     });
     return b;
   }
+  windowControls.appendChild(makeWindowButton(WINDOW_ICONS.downloads, 'Загрузки', 'downloads', false, function () { navigateTo(DOWNLOADS); }));
   windowControls.appendChild(makeWindowButton(WINDOW_ICONS.bookmarks, 'Закладки', 'bookmarks', false, function () { navigateTo(BOOKMARKS); }));
   windowControls.appendChild(makeWindowButton(WINDOW_ICONS.minimize, 'Свернуть', 'minimize', false));
   windowControls.appendChild(makeWindowButton(WINDOW_ICONS.maximize, 'Развернуть', 'maximize', false));
@@ -884,6 +887,7 @@ pub const CHROME_JS: &str = r#"
   function mountChromeUi() {
     mountStrip();
     mountBar();
+    refreshChromeLayout();
     scheduleChromeLayout();
   }
   [strip, bar, suggestBox].forEach(function (element) {

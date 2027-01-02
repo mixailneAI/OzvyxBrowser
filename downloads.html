@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Загрузки — OzvyxBrowser</title>
+<link rel="icon" href="/assets/ozvyx-browser.ico">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg1: #23232e; --bg2: #15151b; --bg3: #0e0e12;
+    --fg: #e4e4e7; --muted: #8a8a93; --faint: #92929c;
+    --card: rgba(255,255,255,0.04); --card-hover: rgba(255,255,255,0.07);
+    --border: rgba(255,255,255,0.07); --input: rgba(255,255,255,0.05);
+    --accent: #8b5cf6; --accent2: #06b6d4;
+    --shadow: 0 12px 32px rgba(0,0,0,0.22);
+    --success: #34d399; --danger: #e06c75; --warning: #fbbf24;
+    --radius: 14px;
+  }
+  body.light {
+    color-scheme: light;
+    --bg1: #e9e9f0; --bg2: #f4f4f8; --bg3: #ffffff;
+    --fg: #1c1c22; --muted: #5a5a64; --faint: #65656f;
+    --card: rgba(0,0,0,0.03); --card-hover: rgba(0,0,0,0.05);
+    --border: rgba(0,0,0,0.08); --input: rgba(0,0,0,0.04);
+    --shadow: 0 12px 32px rgba(0,0,0,0.10);
+    --success: #047857; --danger: #b91c1c; --warning: #a16207;
+  }
+  html, body { margin: 0; min-height: 100vh; min-height: 100dvh; }
+  *, *::before, *::after { box-sizing: border-box; }
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    border: 2px solid transparent; border-radius: 999px; background-clip: padding-box;
+  }
+  button:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 3px;
+  }
+  body {
+    background: radial-gradient(circle at 50% 0%, var(--bg1), var(--bg2) 55%, var(--bg3));
+    background-color: var(--bg3);
+    font-family: 'Segoe UI', sans-serif; color: var(--fg);
+    transition: color .2s ease, background-color .2s ease;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 20px 28px; max-width: 860px; margin: 0 auto;
+    animation: rise .35s cubic-bezier(.2,.8,.2,1) backwards;
+  }
+  .brand {
+    font-size: 22px; font-weight: 700; letter-spacing: -0.5px; cursor: pointer;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .page-title { font-size: 18px; color: var(--muted); flex: 1; }
+  nav { display: flex; gap: 8px; }
+  nav button, .action-btn {
+    background: var(--input); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 16px; font: inherit; font-size: 14px; cursor: pointer;
+    min-height: 40px; transition: background .15s, border-color .15s, transform .1s, filter .15s;
+  }
+  nav button:hover, .action-btn:hover { background: var(--card-hover); transform: translateY(-1px); }
+  nav button:active, .action-btn:active { transform: scale(0.97); }
+  .action-btn:disabled { opacity: .5; cursor: default; transform: none; }
+  .action-btn.primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border-color: transparent;
+  }
+  .action-btn.primary:hover { filter: brightness(1.12); }
+  .action-btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+  main { max-width: 860px; margin: 0 auto; padding: 8px 28px 48px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hero {
+    position: relative; overflow: hidden; padding: 24px; margin-bottom: 16px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+    box-shadow: var(--shadow); animation: rise .35s ease both;
+  }
+  .hero::after {
+    content: ''; position: absolute; width: 220px; height: 220px; right: -80px; top: -120px;
+    border-radius: 50%; background: var(--accent); opacity: .12; filter: blur(28px); pointer-events: none;
+  }
+  .hero-top { display: flex; align-items: center; gap: 14px; position: relative; z-index: 1; }
+  .hero-icon {
+    width: 48px; height: 48px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+    border-radius: 14px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2));
+  }
+  .hero h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.4px; }
+  .hero p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .directory {
+    position: relative; z-index: 1; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border);
+    color: var(--faint); font-size: 13px; overflow-wrap: anywhere;
+  }
+  .directory strong { color: var(--muted); font-weight: 500; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .stat {
+    padding: 16px 18px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    animation: rise .35s ease both;
+  }
+  .stat-value { display: block; font-size: 24px; font-weight: 700; line-height: 1.1; }
+  .stat-label { display: block; margin-top: 6px; color: var(--muted); font-size: 13px; }
+  .stat.active .stat-value { color: var(--accent); }
+  .stat.completed .stat-value { color: var(--success); }
+  .stat.failed .stat-value { color: var(--danger); }
+  .toolbar { display: flex; align-items: center; gap: 10px; margin: 20px 0 12px; }
+  .toolbar-title { flex: 1; font-size: 16px; font-weight: 600; }
+  .toolbar .action-btn { padding: 8px 14px; min-height: 38px; font-size: 13px; }
+  #list { display: flex; flex-direction: column; gap: 12px; }
+  .download-card {
+    display: flex; align-items: flex-start; gap: 14px; min-width: 0; padding: 16px 18px;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    animation: rise .3s ease both;
+    transition: background .15s, border-color .15s, transform .15s, box-shadow .15s;
+  }
+  .download-card:hover {
+    background: var(--card-hover); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    transform: translateY(-2px); box-shadow: var(--shadow);
+  }
+  .file-icon {
+    width: 42px; height: 42px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+    border-radius: 12px; color: var(--accent); background: var(--input); border: 1px solid var(--border);
+  }
+  .download-card.completed .file-icon { color: var(--success); }
+  .download-card.failed .file-icon { color: var(--danger); }
+  .info { flex: 1; min-width: 0; }
+  .info h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 7px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; border: 1px solid transparent;
+  }
+  .badge.in_progress { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+  .badge.completed { color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); border-color: color-mix(in srgb, var(--success) 30%, transparent); }
+  .badge.failed { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+  .spinner {
+    width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent;
+    border-radius: 50%; animation: spin .8s linear infinite;
+  }
+  .date { color: var(--faint); font-size: 12px; }
+  .path, .url, .error {
+    margin-top: 5px; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere;
+  }
+  .path { color: var(--faint); }
+  .url { color: var(--muted); }
+  .error { color: var(--danger); }
+  .open-btn {
+    flex: 0 0 auto; align-self: center; min-height: 40px; padding: 8px 14px; font-size: 13px;
+  }
+  .status {
+    padding: 24px; color: var(--muted); font-size: 15px; line-height: 1.5; text-align: center;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    animation: rise .3s ease backwards;
+  }
+  .status.is-error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+  .empty-icon { display: block; margin: 0 auto 14px; color: var(--faint); }
+  @media (max-width: 600px) {
+    header { padding: 16px; flex-wrap: wrap; }
+    .page-title { flex: 1 1 100%; }
+    nav { width: 100%; }
+    nav button { flex: 1; }
+    main { padding: 8px 16px 32px; }
+    .hero { padding: 18px; }
+    .stats { gap: 8px; }
+    .stat { padding: 12px; }
+    .stat-value { font-size: 20px; }
+    .toolbar { flex-wrap: wrap; }
+    .toolbar-title { flex: 1 1 100%; }
+    .download-card { flex-wrap: wrap; padding: 14px; }
+    .info { flex: 1 1 calc(100% - 56px); }
+    .open-btn { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *:hover, *:active { transform: none !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    .spinner { animation: none !important; }
+  }
+  body.no-anim, body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" id="brand">Ozvyx</div>
+  <div class="page-title">Загрузки</div>
+  <nav>
+    <button id="home" type="button">Домой</button>
+  </nav>
+</header>
+<main>
+  <section class="hero" aria-labelledby="downloads-title">
+    <div class="hero-top">
+      <div class="hero-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>
+      </div>
+      <div>
+        <h1 id="downloads-title">Загрузки</h1>
+        <p>Файлы, которые вы скачиваете через OzvyxBrowser</p>
+      </div>
+    </div>
+    <div class="directory"><strong>Папка загрузок:</strong> <span id="directory">Определение...</span></div>
+  </section>
+  <section class="stats" aria-label="Статистика загрузок">
+    <div class="stat active"><span class="stat-value" id="active-count">0</span><span class="stat-label">В процессе</span></div>
+    <div class="stat completed"><span class="stat-value" id="completed-count">0</span><span class="stat-label">Завершено</span></div>
+    <div class="stat failed"><span class="stat-value" id="failed-count">0</span><span class="stat-label">С ошибкой</span></div>
+  </section>
+  <div class="toolbar">
+    <div class="toolbar-title">Файлы</div>
+    <button class="action-btn" id="refresh" type="button">Обновить</button>
+    <button class="action-btn danger" id="clear" type="button" disabled>Очистить завершённые</button>
+  </div>
+  <div id="message" role="status" aria-live="polite"></div>
+  <section id="list" aria-label="Список загрузок" aria-busy="true">
+    <div class="status" role="status">Загрузка...</div>
+  </section>
+</main>
+<script>
+  var API = 'http://127.0.0.1:18765';
+  var list = document.getElementById('list');
+  var message = document.getElementById('message');
+  var directory = document.getElementById('directory');
+  var clearButton = document.getElementById('clear');
+  var refreshButton = document.getElementById('refresh');
+  var requestInFlight = false;
+  var lastPayload = '';
+  var pollTimer = null;
+
+  var icons = {
+    download: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>',
+    empty: '<svg class="empty-icon" width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>'
+  };
+  var statusLabels = {
+    in_progress: 'Выполняется',
+    completed: 'Завершено',
+    failed: 'Ошибка'
+  };
+
+  function postJSON(path, data) {
+    return fetch(API + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data || {}),
+      cache: 'no-store'
+    }).then(function (response) {
+      return response.json().then(function (body) {
+        if (!response.ok) throw new Error(body.error || 'Ошибка сервера');
+        return body;
+      });
+    });
+  }
+
+  function showMessage(text, isError) {
+    message.innerHTML = '';
+    if (!text) return;
+    var box = document.createElement('div');
+    box.className = isError ? 'status is-error' : 'status';
+    box.setAttribute('role', isError ? 'alert' : 'status');
+    box.textContent = text;
+    message.appendChild(box);
+  }
+
+  function formatDate(seconds) {
+    if (!seconds) return '';
+    try {
+      return new Date(seconds * 1000).toLocaleString('ru-RU');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function makeIcon(name) {
+    var span = document.createElement('span');
+    span.setAttribute('aria-hidden', 'true');
+    span.innerHTML = icons[name] || icons.download;
+    return span;
+  }
+
+  function render(payload) {
+    var items = Array.isArray(payload.items) ? payload.items : [];
+    var active = 0;
+    var completed = 0;
+    var failed = 0;
+    items.forEach(function (item) {
+      if (item.status === 'in_progress') active += 1;
+      else if (item.status === 'completed') completed += 1;
+      else if (item.status === 'failed') failed += 1;
+    });
+    document.getElementById('active-count').textContent = String(active);
+    document.getElementById('completed-count').textContent = String(completed);
+    document.getElementById('failed-count').textContent = String(failed);
+    directory.textContent = typeof payload.directory === 'string' ? payload.directory : 'Неизвестно';
+    clearButton.disabled = completed + failed === 0;
+
+    list.innerHTML = '';
+    list.setAttribute('aria-busy', 'false');
+    if (!items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'status';
+      empty.appendChild(makeIcon('empty'));
+      var emptyText = document.createElement('div');
+      emptyText.textContent = 'Пока нет загрузок. Нажмите на файл на сайте, и он появится здесь.';
+      empty.appendChild(emptyText);
+      list.appendChild(empty);
+      return;
+    }
+
+    items.forEach(function (item, index) {
+      var status = typeof item.status === 'string' ? item.status : 'failed';
+      var card = document.createElement('article');
+      card.className = 'download-card ' + status;
+      card.style.animationDelay = Math.min(index * 35, 350) + 'ms';
+
+      var fileIcon = document.createElement('div');
+      fileIcon.className = 'file-icon';
+      fileIcon.appendChild(makeIcon('download'));
+      card.appendChild(fileIcon);
+
+      var info = document.createElement('div');
+      info.className = 'info';
+      var title = document.createElement('h2');
+      title.textContent = typeof item.name === 'string' && item.name ? item.name : 'Файл';
+      info.appendChild(title);
+
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      var badge = document.createElement('span');
+      badge.className = 'badge ' + status;
+      if (status === 'in_progress') {
+        var spinner = document.createElement('span');
+        spinner.className = 'spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        badge.appendChild(spinner);
+      }
+      var badgeText = document.createElement('span');
+      badgeText.textContent = statusLabels[status] || 'Неизвестно';
+      badge.appendChild(badgeText);
+      meta.appendChild(badge);
+      var date = document.createElement('span');
+      date.className = 'date';
+      date.textContent = formatDate(item.finished_at || item.created_at);
+      meta.appendChild(date);
+      info.appendChild(meta);
+
+      if (typeof item.url === 'string' && item.url) {
+        var url = document.createElement('div');
+        url.className = 'url';
+        url.textContent = item.url;
+        url.title = item.url;
+        info.appendChild(url);
+      }
+      if (typeof item.path === 'string' && item.path) {
+        var path = document.createElement('div');
+        path.className = 'path';
+        path.textContent = item.path;
+        path.title = item.path;
+        info.appendChild(path);
+      }
+      if (status === 'failed') {
+        var error = document.createElement('div');
+        error.className = 'error';
+        error.textContent = item.error ? 'Не удалось сохранить файл: ' + item.error : 'Не удалось сохранить файл.';
+        info.appendChild(error);
+      }
+      card.appendChild(info);
+
+      if (status === 'completed' && typeof item.id === 'number') {
+        var openButton = document.createElement('button');
+        openButton.type = 'button';
+        openButton.className = 'action-btn open-btn';
+        openButton.textContent = 'Открыть папку';
+        openButton.addEventListener('click', function () { openFolder(item.id, openButton); });
+        card.appendChild(openButton);
+      }
+      list.appendChild(card);
+    });
+  }
+
+  function schedulePoll() {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = setTimeout(loadDownloads, 1500);
+  }
+
+  function loadDownloads() {
+    if (requestInFlight) return;
+    requestInFlight = true;
+    refreshButton.disabled = true;
+    fetch(API + '/api/downloads', { cache: 'no-store' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (payload) {
+        var serialized = JSON.stringify(payload);
+        if (serialized !== lastPayload) {
+          lastPayload = serialized;
+          render(payload);
+        }
+        showMessage('', false);
+      })
+      .catch(function () {
+        list.setAttribute('aria-busy', 'false');
+        if (!lastPayload) showMessage('Не удалось связаться с браузером. Откройте страницу заново.', true);
+      })
+      .then(function () {
+        requestInFlight = false;
+        refreshButton.disabled = false;
+        schedulePoll();
+      });
+  }
+
+  function openFolder(id, button) {
+    button.disabled = true;
+    postJSON('/api/downloads/open', { id: id })
+      .then(function () { showMessage('', false); })
+      .catch(function (error) { showMessage(error.message || 'Не удалось открыть папку.', true); })
+      .then(function () { button.disabled = false; });
+  }
+
+  clearButton.addEventListener('click', function () {
+    clearButton.disabled = true;
+    postJSON('/api/downloads/clear', {})
+      .then(function (payload) {
+        lastPayload = JSON.stringify(payload);
+        render(payload);
+        showMessage('', false);
+      })
+      .catch(function (error) {
+        clearButton.disabled = false;
+        showMessage(error.message || 'Не удалось очистить список.', true);
+      })
+      .then(function () { schedulePoll(); });
+  });
+  refreshButton.addEventListener('click', function () {
+    if (pollTimer) clearTimeout(pollTimer);
+    loadDownloads();
+  });
+  document.getElementById('brand').addEventListener('click', function () { location.href = 'start.html'; });
+  document.getElementById('home').addEventListener('click', function () { location.href = 'start.html'; });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) loadDownloads();
+  });
+
+  fetch(API + '/api/settings').then(function (response) { return response.json(); }).then(function (settings) {
+    document.body.classList.toggle('light', settings.theme === 'light');
+    document.body.classList.toggle('no-anim', settings.animations === false);
+  }).catch(function () {});
+
+  loadDownloads();
+</script>
+</body>
+</html>

@@ -51,7 +51,8 @@ $requiredPages = @(
     'search.html',
     'settings.html',
     'article.html',
-    'bookmarks.html'
+    'bookmarks.html',
+    'downloads.html'
 )
 foreach ($page in $requiredPages) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $page) -PathType Leaf)) {

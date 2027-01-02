@@ -6,6 +6,7 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::downloads::{self, DownloadManager};
 use crate::engine;
 use crate::html::percent_decode;
 use crate::index::{self, SearchIndex};
@@ -94,6 +95,7 @@ pub struct ServerState {
     pub quick: Arc<Mutex<Vec<QuickSite>>>,
     pub history: Arc<Mutex<Vec<HistoryEntry>>>,
     pub update_info: Arc<Mutex<Option<UpdateInfo>>>,
+    pub downloads: Arc<Mutex<DownloadManager>>,
     pub incognito: Arc<AtomicBool>,
     pub custom_engine: Arc<AtomicBool>,
     pub settings_path: String,
@@ -203,6 +205,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
                 "settings.html",
                 "article.html",
                 "bookmarks.html",
+                "downloads.html",
             ];
             if allowed.contains(&name)
                 && let Ok(bytes) = std::fs::read(format!("{}/{}", state.static_dir, name))
@@ -351,6 +354,23 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
             200,
             storage::history_to_json(&state.history.lock().unwrap()),
         )
+    } else if method == "GET" && path == "/api/downloads" {
+        (200, state.downloads.lock().unwrap().to_json())
+    } else if method == "POST" && path == "/api/downloads/clear" {
+        let mut manager = state.downloads.lock().unwrap();
+        manager.clear_finished();
+        (200, manager.to_json())
+    } else if method == "POST" && path == "/api/downloads/open" {
+        let data = request_json_body(&req);
+        let id = data["id"].as_u64().unwrap_or(0);
+        let path = state.downloads.lock().unwrap().path_for_id(id);
+        match path {
+            Some(path) => match downloads::open_folder(&path) {
+                Ok(()) => (200, "{\"ok\":true}".to_string()),
+                Err(error) => (500, serde_json::json!({ "error": error }).to_string()),
+            },
+            None => (404, "{\"error\":\"not_found\"}".to_string()),
+        }
     } else if method == "POST" && path == "/api/update/install" {
         let data = request_json_body(&req);
         let version = data["version"].as_str().unwrap_or("").to_string();

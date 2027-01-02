@@ -170,6 +170,7 @@ jobs:
             'dist\win\settings.html',
             'dist\win\article.html',
             'dist\win\bookmarks.html',
+            'dist\win\downloads.html',
             'dist\win\WebView2Loader.dll',
             'dist\win\assets\ozvyx-browser.ico',
             'dist\win\assets\ozvyx-browser.png',
