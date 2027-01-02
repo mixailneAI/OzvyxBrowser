@@ -7,6 +7,24 @@
 
 use wry::WebView;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IpcContext {
+    Normal,
+    Incognito,
+    Chrome { private: bool },
+    Native,
+}
+
+impl IpcContext {
+    pub fn is_chrome(self) -> bool {
+        matches!(self, Self::Chrome { .. })
+    }
+
+    pub fn is_privileged(self) -> bool {
+        self.is_chrome() || self == Self::Native
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ChromeRect {
     pub x: i32,
@@ -29,22 +47,45 @@ impl ChromeRect {
 
 pub enum TabEvent {
     /// Страница просит актуальное состояние полосы.
-    TabsInit,
+    TabsInit { context: IpcContext, tab_id: u32 },
     /// Действие с полосы: new / switch / close.
-    TabAction { action: String, id: u32 },
+    TabAction {
+        context: IpcContext,
+        tab_id: u32,
+        action: String,
+        id: u32,
+    },
     /// Активная страница сообщила заголовок и URL.
-    PageInfo { title: String, url: String },
+    PageInfo {
+        context: IpcContext,
+        tab_id: u32,
+        source: String,
+        title: String,
+        url: String,
+    },
     /// Страница запросила навигацию через маршрут движка.
-    Navigate { url: String },
+    Navigate {
+        context: IpcContext,
+        tab_id: u32,
+        url: String,
+    },
     /// Страница запросила действие с окном браузера.
-    WindowAction { action: String },
+    WindowAction {
+        context: IpcContext,
+        tab_id: u32,
+        action: String,
+    },
     /// Слой панели сообщил новые границы сайта и видимых элементов.
     ChromeLayout {
+        context: IpcContext,
+        tab_id: u32,
         content: ChromeRect,
         regions: Vec<ChromeRect>,
     },
     /// Настройки панели изменились на внутренней странице.
     ChromeSettings {
+        context: IpcContext,
+        tab_id: u32,
         show_toolbar: Option<bool>,
         toolbar_position: Option<String>,
         theme: Option<String>,
@@ -54,10 +95,15 @@ pub enum TabEvent {
         incognito: Option<bool>,
     },
     /// Панель запросила навигацию в основном WebView.
-    ContentAction { action: String },
+    ContentAction {
+        context: IpcContext,
+        tab_id: u32,
+        action: String,
+    },
     /// Собственный движок завершил загрузку страницы.
     #[cfg(feature = "native-renderer")]
     NativeLoaded {
+        tab_id: u32,
         request_id: u64,
         url: String,
         result: Result<(String, String), String>,

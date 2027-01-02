@@ -23,15 +23,19 @@ mod native_presenter {
     }
 }
 mod index;
+mod ipc;
 #[cfg(feature = "native-renderer")]
 mod native_window;
+mod random;
 mod server;
 mod storage;
 mod tabs;
 mod update;
 mod websearch;
+#[cfg(windows)]
+mod webview_security;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[cfg(windows)]
@@ -133,12 +137,46 @@ fn page_url(file_name: &str) -> String {
     format!("http://127.0.0.1:{}/{}", server::API_PORT, file_name)
 }
 
+fn current_session_token(token: &server::SharedSessionToken) -> wry::Result<String> {
+    token
+        .lock()
+        .map(|token| token.clone())
+        .map_err(|_| wry::Error::Io(std::io::Error::other("Session token lock is unavailable")))
+}
+
+pub(crate) fn set_session_cookie(webview: &wry::WebView, token: &str) -> wry::Result<()> {
+    for domain in ["127.0.0.1", "localhost"] {
+        let cookie = wry::cookie::Cookie::build(("ozvyx_session", token))
+            .domain(domain)
+            .path("/")
+            .http_only(true)
+            .secure(true)
+            .same_site(wry::cookie::SameSite::Strict)
+            .build();
+        webview.set_cookie(&cookie)?;
+        let cookies = webview.cookies_for_url(&format!("https://{domain}/"))?;
+        if !cookies.iter().any(|cookie| {
+            cookie.name() == "ozvyx_session"
+                && cookie.value() == token
+                && cookie.http_only() == Some(true)
+        }) {
+            return Err(wry::Error::Io(std::io::Error::other(
+                "Session cookie was not applied with HttpOnly",
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_content_webview<F>(
     window: &tao::window::Window,
+    parent: Option<&wry::WebView>,
     script: String,
     ipc_handler: F,
     navigation: Arc<engine::NavigationState>,
     incognito: bool,
+    profile_name: String,
     download_manager: Arc<Mutex<downloads::DownloadManager>>,
 ) -> wry::Result<wry::WebView>
 where
@@ -154,7 +192,7 @@ where
         })
         .with_incognito(incognito)
         .with_general_autofill_enabled(!incognito)
-        .with_clipboard(!incognito)
+        .with_clipboard(false)
         .with_visible(false)
         .with_focused(false);
     if incognito {
@@ -162,8 +200,17 @@ where
     }
     #[cfg(windows)]
     {
-        use wry::WebViewBuilderExtWindows;
+        use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
         builder = builder.with_additional_browser_args(WEBVIEW_BROWSER_ARGS);
+        builder = builder.with_profile_name(profile_name);
+        if let Some(parent) = parent {
+            builder = builder.with_environment(parent.environment());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = parent;
+        let _ = profile_name;
     }
     let builder = downloads::attach_download_handlers(builder, download_manager);
     builder.build(window)
@@ -273,7 +320,10 @@ fn main() -> wry::Result<()> {
     let update_info = Arc::new(Mutex::new(None));
     let incognito = Arc::new(AtomicBool::new(settings.lock().unwrap().incognito));
     let custom_engine = Arc::new(AtomicBool::new(cfg!(feature = "native-renderer")));
-    let download_manager = Arc::new(Mutex::new(downloads::DownloadManager::new()));
+    let normal_download_manager = Arc::new(Mutex::new(downloads::DownloadManager::new()));
+    let incognito_download_manager = Arc::new(Mutex::new(downloads::DownloadManager::new()));
+    let normal_session_token = server::new_session_token();
+    let incognito_session_token = Arc::new(Mutex::new(server::new_session_token()));
 
     let state = ServerState {
         custom_engine: Arc::clone(&custom_engine),
@@ -284,8 +334,8 @@ fn main() -> wry::Result<()> {
         quick,
         history,
         update_info: Arc::clone(&update_info),
-        downloads: Arc::clone(&download_manager),
-        incognito: Arc::clone(&incognito),
+        downloads: Arc::clone(&normal_download_manager),
+        incognito_downloads: Arc::clone(&incognito_download_manager),
         settings_path,
         index_path: index_path.clone(),
         bookmarks_path: bookmarks_path.clone(),
@@ -294,7 +344,8 @@ fn main() -> wry::Result<()> {
         history_path,
         data_dir: storage_dir.to_string_lossy().to_string(),
         static_dir: static_dir.to_string_lossy().to_string(),
-        session_token: server::new_session_token(),
+        normal_session_token: normal_session_token.clone(),
+        incognito_session_token: incognito_session_token.clone(),
     };
     if let Err(e) = server::start_server(state) {
         let _ = std::fs::write(
@@ -307,6 +358,7 @@ fn main() -> wry::Result<()> {
         Arc::clone(&settings),
         Arc::clone(&secrets),
         Arc::clone(&update_info),
+        Arc::clone(&incognito),
     );
 
     let (theme, search_engine, show_toolbar, toolbar_position, animations, accent) = {
@@ -353,215 +405,143 @@ fn main() -> wry::Result<()> {
     let panel_js = make_chrome_js(true, true, show_toolbar, false);
 
     let proxy = event_loop.create_proxy();
-    let ipc_index = Arc::clone(&index);
-    let ipc_index_path = index_path.clone();
-    let ipc_incognito = Arc::clone(&incognito);
-    let ipc_bookmarks = Arc::clone(&bookmarks);
-    let ipc_bookmarks_path = bookmarks_path.clone();
-    let ipc_proxy = proxy.clone();
-
-    let ipc_handler = move |req: wry::http::Request<String>| {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(req.body()) else {
-            return;
-        };
-        let source = req.uri().to_string();
-        let internal_source = engine::is_local_api(&source);
-        let message_type = v["type"].as_str().unwrap_or("");
-        if message_type != "chrome_settings"
-            && let Some(message_incognito) = v["incognito"].as_bool()
-            && message_incognito != ipc_incognito.load(Ordering::Relaxed)
-        {
-            return;
-        }
-        if message_type == "page_info" {
-            let candidate = v["url"].as_str().unwrap_or("");
-            if !engine::is_allowed_navigation_url(candidate)
-                || !engine::same_origin(&source, candidate)
-            {
-                return;
-            }
-        } else if !internal_source {
-            if message_type == "navigate" {
-                let url = v["url"].as_str().unwrap_or("");
-                if !engine::is_external_http(url) {
-                    return;
-                }
-            } else if message_type == "content_action" {
-                if v["action"].as_str() != Some("focus_address") {
-                    return;
-                }
-            } else {
-                return;
-            }
-        }
-        match message_type {
-            "tabs_init" => {
-                let _ = ipc_proxy.send_event(TabEvent::TabsInit);
-            }
-            "tab_action" => {
-                let action = v["action"].as_str().unwrap_or("").to_string();
-                let id = v["id"].as_u64().unwrap_or(0) as u32;
-                let _ = ipc_proxy.send_event(TabEvent::TabAction { action, id });
-            }
-            "navigate" => {
-                let url = v["url"].as_str().unwrap_or("").to_string();
-                if engine::is_allowed_navigation_url(&url)
-                    && (internal_source || engine::is_external_http(&url))
-                {
-                    let _ = ipc_proxy.send_event(TabEvent::Navigate { url });
-                }
-            }
-            "window_action" => {
-                let action = v["action"].as_str().unwrap_or("").to_string();
-                let _ = ipc_proxy.send_event(TabEvent::WindowAction { action });
-            }
-            "page_info" => {
-                let title = v["title"].as_str().unwrap_or("").to_string();
-                let url = v["url"].as_str().unwrap_or("").to_string();
-                if !ipc_incognito.load(Ordering::Relaxed)
-                    && let (Some(u), Some(text)) = (v["url"].as_str(), v["text"].as_str())
-                    && !u.is_empty()
-                    && !text.is_empty()
-                    && engine::is_external_http(u)
-                {
-                    let doc = index::Document {
-                        url: u.to_string(),
-                        title: title.clone(),
-                        text: text.to_string(),
-                    };
-                    let mut idx = ipc_index.lock().unwrap();
-                    idx.index(doc);
-                    index::save_index(&mut idx, &ipc_index_path);
-                }
-                let _ = ipc_proxy.send_event(TabEvent::PageInfo { title, url });
-            }
-            "bookmark_action" => {
-                if !internal_source || ipc_incognito.load(Ordering::Relaxed) {
-                    return;
-                }
-                let action = v["action"].as_str().unwrap_or("");
-                let url = v["url"].as_str().unwrap_or("").trim().to_string();
-                let title = v["title"].as_str().unwrap_or("").trim().to_string();
-                let title = if title.is_empty() { url.clone() } else { title };
-                if (action != "add" && action != "remove")
-                    || !engine::is_external_http(&url)
-                    || url.len() > 2_048
-                    || title.len() > 4_096
-                {
-                    return;
-                }
-                let Ok(mut bookmarks) = ipc_bookmarks.lock() else {
-                    return;
-                };
-                if action == "add" {
-                    if let Some(existing) = bookmarks.iter_mut().find(|b| b.url == url) {
-                        existing.title = title;
-                    } else {
-                        bookmarks.push(storage::Bookmark { url, title });
-                    }
-                } else {
-                    bookmarks.retain(|b| b.url != url);
-                }
-                storage::save_bookmarks(&bookmarks, &ipc_bookmarks_path);
-            }
-            "chrome_layout" => {
-                if let (Some(content), Some(values)) = (
-                    tabs::ChromeRect::from_json(&v["content"]),
-                    v["regions"].as_array(),
-                ) {
-                    let regions = values
-                        .iter()
-                        .filter_map(tabs::ChromeRect::from_json)
-                        .collect();
-                    let _ = ipc_proxy.send_event(TabEvent::ChromeLayout { content, regions });
-                }
-            }
-            "chrome_settings" => {
-                let show_toolbar = v["show_toolbar"].as_bool();
-                let toolbar_position = v["toolbar_position"].as_str().map(str::to_string);
-                let theme = v["theme"].as_str().map(str::to_string);
-                let search_engine = v["search_engine"].as_str().map(str::to_string);
-                let accent = v["accent"].as_str().map(str::to_string);
-                let animations = v["animations"].as_bool();
-                let incognito = v["incognito"].as_bool();
-                let _ = ipc_proxy.send_event(TabEvent::ChromeSettings {
-                    show_toolbar,
-                    toolbar_position,
-                    theme,
-                    search_engine,
-                    accent,
-                    animations,
-                    incognito,
-                });
-            }
-            "content_action" => {
-                let action = v["action"].as_str().unwrap_or("").to_string();
-                if !action.is_empty() {
-                    let _ = ipc_proxy.send_event(TabEvent::ContentAction { action });
-                }
-            }
-            _ => {}
-        }
-    };
-
+    let active_tab_id = Arc::new(AtomicU32::new(1));
+    let normal_sender_tab_id = Arc::new(AtomicU32::new(1));
+    let incognito_sender_tab_id = Arc::new(AtomicU32::new(1));
     let internal_navigation = Arc::new(engine::NavigationState::new());
+    let normal_ipc = ipc::IpcShared::new(
+        tabs::IpcContext::Normal,
+        Arc::clone(&internal_navigation),
+        Arc::clone(&normal_sender_tab_id),
+        Arc::clone(&incognito),
+        Arc::clone(&bookmarks),
+        bookmarks_path.clone(),
+        proxy.clone(),
+    );
     let webview = build_content_webview(
         &window,
+        None,
         content_js.clone(),
-        ipc_handler.clone(),
+        normal_ipc.handler(),
         Arc::clone(&internal_navigation),
         false,
-        Arc::clone(&download_manager),
+        "ozvyx-normal".to_string(),
+        Arc::clone(&normal_download_manager),
     )?;
+    #[cfg(windows)]
+    crate::webview_security::verify_profile(&webview, "ozvyx-normal", false)?;
+    set_session_cookie(&webview, &normal_session_token)?;
     window.set_title("OzvyxBrowser");
 
+    let incognito_cookie_token = incognito_session_token.clone();
     let incognito_factory = {
         let script = incognito_content_js.clone();
-        let ipc = ipc_handler.clone();
-        let download_manager = Arc::clone(&download_manager);
-        move |window: &tao::window::Window| -> wry::Result<(
-            wry::WebView,
-            Arc<engine::NavigationState>,
-        )> {
+        let sender_tab_id = Arc::clone(&incognito_sender_tab_id);
+        let active_incognito = Arc::clone(&incognito);
+        let bookmarks = Arc::clone(&bookmarks);
+        let bookmarks_path = bookmarks_path.clone();
+        let proxy = proxy.clone();
+        let download_manager = Arc::clone(&incognito_download_manager);
+        move |window: &tao::window::Window,
+              parent: &wry::WebView|
+              -> wry::Result<(wry::WebView, Arc<engine::NavigationState>)> {
             let navigation = Arc::new(engine::NavigationState::new());
+            let profile_token = crate::random::token();
+            let profile_name = format!("ozvyx-private-{}", &profile_token[..16]);
+            let ipc = ipc::IpcShared::new(
+                tabs::IpcContext::Incognito,
+                Arc::clone(&navigation),
+                Arc::clone(&sender_tab_id),
+                Arc::clone(&active_incognito),
+                Arc::clone(&bookmarks),
+                bookmarks_path.clone(),
+                proxy.clone(),
+            );
             let webview = build_content_webview(
                 window,
+                Some(parent),
                 script.clone(),
-                ipc.clone(),
+                ipc.handler(),
                 Arc::clone(&navigation),
                 true,
+                profile_name.clone(),
                 Arc::clone(&download_manager),
             )?;
+            #[cfg(windows)]
+            crate::webview_security::verify_profile(&webview, &profile_name, true)?;
+            let token = current_session_token(&incognito_cookie_token)?;
+            set_session_cookie(&webview, &token)?;
             Ok((webview, navigation))
         }
     };
 
-    let panel_downloads = Arc::clone(&download_manager);
-    let chrome_factory = move |window: &tao::window::Window, parent: &wry::WebView| {
-        let panel_builder = WebViewBuilder::new()
-            .with_url(chrome_url.as_str())
-            .with_initialization_script(panel_js.as_str())
-            .with_ipc_handler(ipc_handler)
-            .with_transparent(true)
-            .with_visible(false)
-            .with_focused(false);
+    let chrome_normal_token = normal_session_token.clone();
+    let chrome_incognito_token = incognito_session_token.clone();
+    let chrome_factory = {
+        let active_incognito = Arc::clone(&incognito);
+        let bookmarks = Arc::clone(&bookmarks);
+        let bookmarks_path = bookmarks_path.clone();
+        let proxy = proxy.clone();
+        move |window: &tao::window::Window, parent: &wry::WebView, private: bool, tab_id: u32| {
+            let profile_token = crate::random::token();
+            let profile_name = format!(
+                "ozvyx-chrome-{}-{}",
+                if private { "private" } else { "normal" },
+                &profile_token[..12]
+            );
+            let panel_navigation = Arc::new(engine::NavigationState::new());
+            let panel_tab_id = Arc::new(AtomicU32::new(tab_id));
+            let chrome_ipc = ipc::IpcShared::new(
+                tabs::IpcContext::Chrome { private },
+                Arc::clone(&panel_navigation),
+                panel_tab_id,
+                Arc::clone(&active_incognito),
+                Arc::clone(&bookmarks),
+                bookmarks_path.clone(),
+                proxy.clone(),
+            );
+            let panel_navigation_policy = Arc::clone(&panel_navigation);
+            let panel_builder = WebViewBuilder::new()
+                .with_url(chrome_url.as_str())
+                .with_incognito(private)
+                .with_initialization_script(panel_js.as_str())
+                .with_ipc_handler(chrome_ipc.handler())
+                .with_navigation_handler(move |url| {
+                    url == "about:blank"
+                        || (engine::is_local_api(&url) && panel_navigation_policy.allowed(&url))
+                })
+                .with_general_autofill_enabled(false)
+                .with_clipboard(false)
+                .with_transparent(true)
+                .with_visible(false)
+                .with_focused(false);
 
-        #[cfg(windows)]
-        let panel_builder = {
-            use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
-            panel_builder
-                .with_additional_browser_args(WEBVIEW_BROWSER_ARGS)
-                .with_environment(parent.environment())
-        };
-        #[cfg(not(windows))]
-        let _ = parent;
+            #[cfg(windows)]
+            let panel_builder = {
+                use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
+                panel_builder
+                    .with_additional_browser_args(WEBVIEW_BROWSER_ARGS)
+                    .with_environment(parent.environment())
+                    .with_profile_name(profile_name.clone())
+            };
+            #[cfg(not(windows))]
+            let _ = parent;
 
-        let panel_builder = downloads::attach_download_handlers(panel_builder, panel_downloads);
-        panel_builder.build(window)
+            let panel = panel_builder.build(window)?;
+            #[cfg(windows)]
+            crate::webview_security::verify_profile(&panel, &profile_name, private)?;
+            let token = if private {
+                current_session_token(&chrome_incognito_token)?
+            } else {
+                chrome_normal_token.clone()
+            };
+            set_session_cookie(&panel, &token)?;
+            Ok(panel)
+        }
     };
 
     let tabs = tabs::Tabs::new(&home_url, incognito.load(Ordering::Relaxed));
-    tabs.push_state(&webview);
+    active_tab_id.store(tabs.active, Ordering::Relaxed);
 
     #[cfg(feature = "native-renderer")]
     let native_window = Some(crate::native_window::NativeWindow::new());
@@ -578,9 +558,14 @@ fn main() -> wry::Result<()> {
             internal_navigation: Arc::clone(&internal_navigation),
             incognito_webview_factory: Some(Box::new(incognito_factory)),
             incognito: Arc::clone(&incognito),
+            active_tab_id: Arc::clone(&active_tab_id),
+            normal_sender_tab_id: Arc::clone(&normal_sender_tab_id),
+            incognito_sender_tab_id: Arc::clone(&incognito_sender_tab_id),
             #[cfg(feature = "native-renderer")]
             proxy: proxy.clone(),
             home_url: home_url.clone(),
+            incognito_session_token: Arc::clone(&incognito_session_token),
+            incognito_downloads: Arc::clone(&incognito_download_manager),
         },
     );
     application.initialize();

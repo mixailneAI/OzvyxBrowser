@@ -1,4 +1,5 @@
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use url::Url;
 
@@ -92,6 +93,7 @@ fn is_public_ip(ip: IpAddr) -> bool {
                 || (s[0] == 0x2001 && (s[1] & 0xfff0) == 0x0010)
                 || (s[0] == 0x2001 && (s[1] & 0xfff0) == 0x0020)
                 || s[0] == 0x2002
+                || (s[0] & 0xffc0) == 0xfec0
                 || (s[0] == 0x3fff && (s[1] & 0xf000) == 0);
             !(special_use
                 || ip.is_loopback()
@@ -188,6 +190,7 @@ pub fn validate_webview_url(url: &str) -> bool {
 pub struct NavigationState {
     allow_internal: AtomicBool,
     current_internal: AtomicBool,
+    current_url: Mutex<String>,
 }
 
 impl NavigationState {
@@ -195,22 +198,45 @@ impl NavigationState {
         Self {
             allow_internal: AtomicBool::new(true),
             current_internal: AtomicBool::new(true),
+            current_url: Mutex::new(String::new()),
         }
     }
 
     pub fn prepare(&self, url: &str) {
         self.allow_internal
             .store(is_local_api(url), Ordering::SeqCst);
+        if let Ok(mut current) = self.current_url.lock() {
+            *current = url.to_string();
+        }
+    }
+
+    pub fn current_url(&self) -> String {
+        self.current_url
+            .lock()
+            .map(|url| url.clone())
+            .unwrap_or_default()
+    }
+
+    fn mark_current_url(&self, url: &str) {
+        if let Ok(mut current) = self.current_url.lock() {
+            *current = url.to_string();
+        }
+    }
+
+    pub fn is_current_internal(&self) -> bool {
+        self.current_internal.load(Ordering::SeqCst)
     }
 
     pub fn allowed(&self, url: &str) -> bool {
         if url == "about:blank" {
+            self.mark_current_url(url);
             return true;
         }
         if is_local_api(url) {
             let requested = self.allow_internal.swap(false, Ordering::SeqCst);
             if requested || self.current_internal.load(Ordering::SeqCst) {
                 self.current_internal.store(true, Ordering::SeqCst);
+                self.mark_current_url(url);
                 return true;
             }
             return false;
@@ -218,6 +244,7 @@ impl NavigationState {
         if is_external_http(url) {
             self.allow_internal.store(false, Ordering::SeqCst);
             self.current_internal.store(false, Ordering::SeqCst);
+            self.mark_current_url(url);
             return true;
         }
         false
@@ -231,6 +258,20 @@ pub fn same_origin(first: &str, second: &str) -> bool {
     first.scheme() == second.scheme()
         && first.host_str() == second.host_str()
         && first.port_or_known_default() == second.port_or_known_default()
+}
+
+pub fn same_document_url(first: &str, second: &str) -> bool {
+    if first == second {
+        return true;
+    }
+    let (Some(first), Some(second)) = (parse_http_url(first), parse_http_url(second)) else {
+        return false;
+    };
+    first.scheme() == second.scheme()
+        && first.host_str() == second.host_str()
+        && first.port_or_known_default() == second.port_or_known_default()
+        && first.path() == second.path()
+        && first.query() == second.query()
 }
 
 #[cfg(test)]
@@ -306,6 +347,8 @@ mod tests {
         assert!(!is_safe_fetch_url("http://240.0.0.1/"));
         assert!(!is_safe_fetch_url("http://[2001:db8::1]/"));
         assert!(!is_safe_fetch_url("http://[2002::1]/"));
+        assert!(!is_safe_fetch_url("http://[fec0::1]/"));
+        assert!(!is_safe_fetch_url("http://[feff::1]/"));
         assert!(!is_safe_fetch_url("http://[64:ff9b::7f00:1]/"));
         assert!(!is_safe_fetch_url("http://localhost:8080/admin"));
         assert!(!is_safe_fetch_url("file:///etc/passwd"));

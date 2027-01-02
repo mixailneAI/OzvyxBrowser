@@ -283,7 +283,7 @@
   var results = document.getElementById('results');
   var input = document.getElementById('q');
   var suggBox = document.getElementById('suggestions');
-  var API = 'http://127.0.0.1:18765';
+  var API = location.origin === 'http://localhost:18765' ? location.origin : 'http://127.0.0.1:18765';
   function safeRemoteUrl(value) {
     if (typeof value !== 'string' || !value.trim()) return '';
     try {

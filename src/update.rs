@@ -6,8 +6,10 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use sha2::{Digest, Sha256};
 
@@ -19,7 +21,6 @@ const INSTALLER_ROOT: &str =
     "https://raw.githubusercontent.com/mixailneAI/OzvyxBrowser/main/installers/";
 const MAX_INSTALLER_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_CHECKSUM_BYTES: usize = 64 * 1024;
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 pub struct UpdateInfo {
@@ -169,7 +170,7 @@ fn project_raw_url(file_name: &str) -> Option<String> {
 
 fn parse_checksum(manifest: &str, file_name: &str) -> Option<String> {
     manifest.lines().find_map(|line| {
-        let mut parts = line.trim().split_whitespace();
+        let mut parts = line.split_whitespace();
         let hash = parts.next()?;
         let name = parts.next()?.trim_start_matches('*');
         if name != file_name
@@ -225,20 +226,24 @@ fn download_verified(url: &str, expected_hash: &str, extension: &str) -> Result<
             ureq::Error::Status(404, _) => "installer_not_published".to_string(),
             _ => "download_failed".to_string(),
         })?;
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!(
-        "ozvyx-update-{}-{}.{}",
-        std::process::id(),
-        counter,
+        "ozvyx-update-{}.{}",
+        crate::random::token(),
         extension
     ));
-    let partial = path.with_extension(format!("{extension}.part"));
     let result = (|| -> Result<(), String> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&partial)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&path)
             .map_err(|_| "download_failed".to_string())?;
+        #[cfg(windows)]
+        crate::storage::protect_windows_file(&path).map_err(|_| "download_failed".to_string())?;
         let mut reader = response.into_reader();
         let mut hasher = Sha256::new();
         let mut buffer = [0u8; 64 * 1024];
@@ -264,11 +269,9 @@ fn download_verified(url: &str, expected_hash: &str, extension: &str) -> Result<
         if actual != expected_hash {
             return Err("checksum_mismatch".to_string());
         }
-        std::fs::rename(&partial, &path).map_err(|_| "download_failed".to_string())?;
         Ok(())
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(&partial);
         let _ = std::fs::remove_file(&path);
     }
     result.map(|_| path)
@@ -276,24 +279,21 @@ fn download_verified(url: &str, expected_hash: &str, extension: &str) -> Result<
 
 #[cfg(windows)]
 fn launch_installer(path: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
 
-    const SCRIPT: &str = "& { $p = $env:OZVYX_UPDATE_PATH; try { Start-Process -FilePath $p -ArgumentList '/VERYSILENT' -Wait -ErrorAction Stop } catch {} for ($i = 0; $i -lt 12; $i++) { if (-not (Test-Path -LiteralPath $p)) { break } try { Remove-Item -LiteralPath $p -Force -ErrorAction Stop; break } catch { Start-Sleep -Seconds 5 } } }";
-    Command::new("powershell.exe")
-        .arg("-NoProfile")
-        .arg("-WindowStyle")
-        .arg("Hidden")
-        .arg("-Command")
-        .arg(SCRIPT)
-        .env("OZVYX_UPDATE_PATH", path)
+    let mut child = Command::new(path)
+        .arg("/VERYSILENT")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(0x0000_0008)
         .spawn()
-        .map(|_| ())
-        .map_err(|_| "launch_failed".to_string())
+        .map_err(|_| "launch_failed".to_string())?;
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        let _ = std::fs::remove_file(path);
+    });
+    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -352,6 +352,7 @@ pub fn start_background_check(
     settings: Arc<Mutex<Settings>>,
     secrets: Arc<Mutex<Vec<Secret>>>,
     out: Arc<Mutex<Option<UpdateInfo>>>,
+    incognito: Arc<AtomicBool>,
 ) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -359,11 +360,15 @@ pub fn start_background_check(
             .lock()
             .map(|settings| settings.check_updates)
             .unwrap_or(false);
-        if !enabled {
+        if !enabled || incognito.load(Ordering::Relaxed) {
             return;
         }
         let token = resolve_token(&secrets);
+        if incognito.load(Ordering::Relaxed) {
+            return;
+        }
         if let Some(info) = check(token.as_deref())
+            && !incognito.load(Ordering::Relaxed)
             && let Ok(mut out) = out.lock()
         {
             *out = Some(info);

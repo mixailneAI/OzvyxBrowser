@@ -398,7 +398,11 @@ impl NativeWindow {
                     && link.y <= page_y
                     && page_y <= link.y + link.height
             }) {
-                return NativeAction::Navigate(link.url.clone());
+                return if crate::engine::is_external_http(&link.url) {
+                    NativeAction::Navigate(link.url.clone())
+                } else {
+                    NativeAction::Navigate(String::new())
+                };
             }
         }
         NativeAction::Navigate(String::new())

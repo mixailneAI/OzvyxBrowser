@@ -1,6 +1,6 @@
 use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 #[cfg(feature = "native-renderer")]
@@ -18,7 +18,7 @@ use wry::WebView;
 
 use crate::{
     engine,
-    tabs::{ChromeRect, TabEvent, Tabs},
+    tabs::{ChromeRect, IpcContext, TabEvent, Tabs},
 };
 #[cfg(feature = "native-renderer")]
 use crate::{
@@ -28,18 +28,23 @@ use crate::{
 #[cfg(not(feature = "native-renderer"))]
 type NativeWindow = ();
 
-type ChromeFactory = Box<dyn FnOnce(&Window, &WebView) -> wry::Result<WebView>>;
+type ChromeFactory = Box<dyn FnMut(&Window, &WebView, bool, u32) -> wry::Result<WebView>>;
 pub type IncognitoWebViewFactory =
-    Box<dyn FnOnce(&Window) -> wry::Result<(WebView, Arc<engine::NavigationState>)>>;
+    Box<dyn FnMut(&Window, &WebView) -> wry::Result<(WebView, Arc<engine::NavigationState>)>>;
 
 pub struct AppContext {
     pub custom_engine: Arc<AtomicBool>,
     pub internal_navigation: Arc<engine::NavigationState>,
     pub incognito_webview_factory: Option<IncognitoWebViewFactory>,
     pub incognito: Arc<AtomicBool>,
+    pub active_tab_id: Arc<AtomicU32>,
+    pub normal_sender_tab_id: Arc<AtomicU32>,
+    pub incognito_sender_tab_id: Arc<AtomicU32>,
     #[cfg(feature = "native-renderer")]
     pub proxy: EventLoopProxy<TabEvent>,
     pub home_url: String,
+    pub incognito_session_token: crate::server::SharedSessionToken,
+    pub incognito_downloads: Arc<Mutex<crate::downloads::DownloadManager>>,
 }
 
 pub struct App {
@@ -58,9 +63,16 @@ pub struct App {
     custom_engine: Arc<AtomicBool>,
     internal_navigation: Arc<engine::NavigationState>,
     incognito: Arc<AtomicBool>,
+    active_tab_id: Arc<AtomicU32>,
+    normal_sender_tab_id: Arc<AtomicU32>,
+    incognito_sender_tab_id: Arc<AtomicU32>,
     #[cfg(feature = "native-renderer")]
     proxy: EventLoopProxy<TabEvent>,
     home_url: String,
+    incognito_session_token: crate::server::SharedSessionToken,
+    incognito_downloads: Arc<Mutex<crate::downloads::DownloadManager>>,
+    chrome_cookie_context: Option<bool>,
+    chrome_tab_id: Option<u32>,
     modifiers: ModifiersState,
 }
 
@@ -85,7 +97,7 @@ impl App {
         context: AppContext,
     ) -> Self
     where
-        F: FnOnce(&Window, &WebView) -> wry::Result<WebView> + 'static,
+        F: FnMut(&Window, &WebView, bool, u32) -> wry::Result<WebView> + 'static,
     {
         Self {
             window,
@@ -103,14 +115,65 @@ impl App {
             custom_engine: context.custom_engine,
             internal_navigation: context.internal_navigation,
             incognito: context.incognito,
+            active_tab_id: context.active_tab_id,
+            normal_sender_tab_id: context.normal_sender_tab_id,
+            incognito_sender_tab_id: context.incognito_sender_tab_id,
             #[cfg(feature = "native-renderer")]
             proxy: context.proxy,
             home_url: context.home_url,
+            incognito_session_token: context.incognito_session_token,
+            incognito_downloads: context.incognito_downloads,
+            chrome_cookie_context: None,
+            chrome_tab_id: None,
             modifiers: ModifiersState::default(),
         }
     }
 
+    fn sync_active_context(&mut self) {
+        self.active_tab_id
+            .store(self.tabs.active, Ordering::Relaxed);
+        self.incognito
+            .store(self.tabs.active_incognito(), Ordering::Relaxed);
+        self.retire_incognito_if_unused();
+    }
+
+    fn retire_incognito_if_unused(&mut self) {
+        if self.tabs.items.iter().any(|tab| tab.incognito)
+            || (self.incognito_webview.is_none() && self.incognito_navigation.is_none())
+        {
+            return;
+        }
+        if let Some(webview) = self.incognito_webview.take() {
+            let _ = webview.clear_all_browsing_data();
+        }
+        self.incognito_navigation = None;
+        self.incognito_sender_tab_id.store(0, Ordering::Relaxed);
+        if let Ok(mut manager) = self.incognito_downloads.lock() {
+            manager.reset();
+        }
+        if let Ok(mut token) = self.incognito_session_token.lock() {
+            *token = crate::server::new_session_token();
+        }
+    }
+
+    fn ipc_event_matches(&self, context: IpcContext, tab_id: u32) -> bool {
+        if tab_id != self.tabs.active {
+            return false;
+        }
+        let active_private = self.tabs.active_incognito();
+        match context {
+            IpcContext::Chrome { private } => {
+                private == active_private
+                    && self.chrome_cookie_context == Some(active_private)
+                    && self.chrome_tab_id == Some(tab_id)
+            }
+            IpcContext::Normal | IpcContext::Native => !active_private,
+            IpcContext::Incognito => active_private,
+        }
+    }
+
     pub fn initialize(&mut self) {
+        self.sync_active_context();
         let url = self
             .tabs
             .active_tab()
@@ -140,6 +203,8 @@ impl App {
             return;
         }
         self.tabs.toggle_active_incognito();
+        self.active_tab_id
+            .store(self.tabs.active, Ordering::Relaxed);
         self.incognito.store(value, Ordering::Relaxed);
         if let Some(url) = self.tabs.active_tab().map(|tab| tab.url.clone()) {
             self.navigate(url);
@@ -152,23 +217,25 @@ impl App {
         if !self.tabs.active_incognito() || self.incognito_webview.is_some() {
             return true;
         }
-        let Some(factory) = self.incognito_webview_factory.take() else {
+        let Some(factory) = self.incognito_webview_factory.as_mut() else {
             return false;
         };
-        match factory(&self.window) {
+        self.incognito_sender_tab_id
+            .store(self.tabs.active, Ordering::Relaxed);
+        match factory(&self.window, &self.webview) {
             Ok((webview, navigation)) => {
                 let _ = webview.set_visible(false);
                 self.incognito_webview = Some(webview);
                 self.incognito_navigation = Some(navigation);
                 self.set_webview_bounds(self.window.inner_size());
-                if let Some(webview) = self.incognito_webview.as_ref() {
-                    self.tabs.push_state(webview);
-                }
                 true
             }
             Err(error) => {
                 let _ = std::fs::write(
-                    std::env::temp_dir().join("ozvyx-incognito-init.log"),
+                    std::env::temp_dir().join(format!(
+                        "ozvyx-incognito-init-{}.log",
+                        crate::random::token()
+                    )),
                     error.to_string(),
                 );
                 false
@@ -177,6 +244,7 @@ impl App {
     }
 
     pub fn handle_event(&mut self, event: Event<'_, TabEvent>, control_flow: &mut ControlFlow) {
+        self.sync_active_context();
         self.ensure_chrome_webview(control_flow);
         match event {
             Event::UserEvent(event) => self.handle_tab_event(event, control_flow),
@@ -200,6 +268,8 @@ impl App {
             }
             _ => {}
         }
+        self.sync_active_context();
+        self.ensure_chrome_webview(control_flow);
     }
 
     fn handle_main_event(&mut self, event: WindowEvent<'_>, control_flow: &mut ControlFlow) {
@@ -238,6 +308,8 @@ impl App {
                 let id = self.tabs.items[next].id;
                 self.handle_tab_event(
                     TabEvent::TabAction {
+                        context: IpcContext::Native,
+                        tab_id: self.tabs.active,
                         action: "switch".to_string(),
                         id,
                     },
@@ -264,6 +336,8 @@ impl App {
                     };
                     self.handle_tab_event(
                         TabEvent::TabAction {
+                            context: IpcContext::Native,
+                            tab_id: self.tabs.active,
                             action: action.to_string(),
                             id,
                         },
@@ -355,49 +429,101 @@ impl App {
     }
 
     fn handle_tab_event(&mut self, event: TabEvent, control_flow: &mut ControlFlow) {
+        self.sync_active_context();
         match event {
-            TabEvent::TabsInit => self.push_tabs_state(),
-            TabEvent::TabAction { action, id } => {
-                let mut destination = None;
-                match action.as_str() {
-                    "new" => {
-                        self.tabs.add_tab(&self.home_url, false);
-                        destination = Some(self.home_url.clone());
-                    }
-                    "new_incognito" => {
-                        self.tabs.add_tab(&self.home_url, true);
-                        destination = Some(self.home_url.clone());
-                    }
-                    "toggle_incognito" => {
-                        self.tabs.toggle_active_incognito();
-                        destination = self.tabs.active_tab().map(|tab| tab.url.clone());
-                    }
-                    "switch" => {
-                        destination = self.tabs.set_active(id);
-                    }
-                    "close" => {
-                        let url = self.tabs.close(id, &self.home_url);
-                        if !url.is_empty() {
-                            destination = Some(url);
-                        }
-                    }
-                    _ => {}
-                }
-                self.incognito
-                    .store(self.tabs.active_incognito(), Ordering::Relaxed);
-                if let Some(url) = destination {
-                    self.navigate(url);
-                } else {
+            TabEvent::TabsInit { context, tab_id } => {
+                if context.is_chrome() && self.ipc_event_matches(context, tab_id) {
                     self.push_tabs_state();
-                    self.present_native();
                 }
             }
-            TabEvent::Navigate { url } => self.navigate(url),
-            TabEvent::WindowAction { action } => self.handle_window_action(&action, control_flow),
-            TabEvent::ChromeLayout { content, regions } => {
-                self.apply_chrome_layout(content, regions)
+            TabEvent::TabAction {
+                context,
+                tab_id,
+                action,
+                id,
+            } => {
+                let source_matches = self.ipc_event_matches(context, tab_id);
+                let target_matches = match action.as_str() {
+                    "new" => true,
+                    "new_incognito" | "toggle_incognito" => context.is_privileged(),
+                    "switch" => self.tabs.items.iter().any(|tab| {
+                        tab.id == id
+                            && (context.is_privileged()
+                                || tab.incognito == (context == IpcContext::Incognito))
+                    }),
+                    "close" => context.is_chrome() || id == self.tabs.active,
+                    _ => false,
+                };
+                if source_matches && target_matches {
+                    let mut destination = None;
+                    match action.as_str() {
+                        "new" => {
+                            self.tabs
+                                .add_tab(&self.home_url, context == IpcContext::Incognito);
+                            destination = Some(self.home_url.clone());
+                        }
+                        "new_incognito" => {
+                            self.tabs.add_tab(&self.home_url, true);
+                            destination = Some(self.home_url.clone());
+                        }
+                        "toggle_incognito" => {
+                            self.tabs.toggle_active_incognito();
+                            destination = self.tabs.active_tab().map(|tab| tab.url.clone());
+                        }
+                        "switch" => {
+                            destination = self.tabs.set_active(id);
+                        }
+                        "close" => {
+                            let url = self.tabs.close(id, &self.home_url);
+                            if !url.is_empty() {
+                                destination = Some(url);
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.active_tab_id
+                        .store(self.tabs.active, Ordering::Relaxed);
+                    self.incognito
+                        .store(self.tabs.active_incognito(), Ordering::Relaxed);
+                    if let Some(url) = destination {
+                        self.navigate(url);
+                    } else {
+                        self.push_tabs_state();
+                        self.present_native();
+                    }
+                }
+            }
+            TabEvent::Navigate {
+                context,
+                tab_id,
+                url,
+            } => {
+                if self.ipc_event_matches(context, tab_id) {
+                    self.navigate(url);
+                }
+            }
+            TabEvent::WindowAction {
+                context,
+                tab_id,
+                action,
+            } => {
+                if context.is_chrome() && self.ipc_event_matches(context, tab_id) {
+                    self.handle_window_action(&action, control_flow);
+                }
+            }
+            TabEvent::ChromeLayout {
+                context,
+                tab_id,
+                content,
+                regions,
+            } => {
+                if context.is_chrome() && self.ipc_event_matches(context, tab_id) {
+                    self.apply_chrome_layout(content, regions);
+                }
             }
             TabEvent::ChromeSettings {
+                context,
+                tab_id,
                 show_toolbar,
                 toolbar_position,
                 theme,
@@ -406,36 +532,70 @@ impl App {
                 animations,
                 incognito,
             } => {
-                if let Some(value) = incognito {
-                    self.set_active_incognito(value);
+                if self.ipc_event_matches(context, tab_id) {
+                    if context.is_chrome()
+                        && let Some(value) = incognito
+                    {
+                        self.set_active_incognito(value);
+                    }
+                    self.apply_chrome_settings(
+                        show_toolbar,
+                        toolbar_position,
+                        theme,
+                        search_engine,
+                        accent,
+                        animations,
+                    );
                 }
-                self.apply_chrome_settings(
-                    show_toolbar,
-                    toolbar_position,
-                    theme,
-                    search_engine,
-                    accent,
-                    animations,
-                );
             }
-            TabEvent::ContentAction { action } => self.handle_content_action(&action),
-            TabEvent::PageInfo { title, url } => {
-                self.tabs.update_active(title, url);
-                self.push_tabs_state();
+            TabEvent::ContentAction {
+                context,
+                tab_id,
+                action,
+            } => {
+                if self.ipc_event_matches(context, tab_id) {
+                    self.handle_content_action(&action);
+                }
+            }
+            TabEvent::PageInfo {
+                context,
+                tab_id,
+                source,
+                title,
+                url,
+            } => {
+                if self.ipc_event_matches(context, tab_id) && engine::same_origin(&source, &url) {
+                    self.tabs.update_active(title, url);
+                    self.push_tabs_state();
+                }
             }
             #[cfg(feature = "native-renderer")]
             TabEvent::NativeLoaded {
+                tab_id,
                 request_id,
                 url,
                 result,
-            } => self.handle_native_loaded(request_id, url, result),
+            } => self.handle_native_loaded(tab_id, request_id, url, result),
         }
+        self.sync_active_context();
     }
 
     fn ensure_chrome_webview(&mut self, control_flow: &mut ControlFlow) {
-        if self.chrome_webview.is_some() || self.chrome_factory.is_none() {
+        let active = self.tabs.active_incognito();
+        let active_tab = self.tabs.active;
+        if self.chrome_factory.is_none()
+            || (self.chrome_webview.is_some()
+                && self.chrome_cookie_context == Some(active)
+                && self.chrome_tab_id == Some(active_tab))
+        {
             return;
         }
+        if let Some(panel) = self.chrome_webview.take() {
+            let _ = panel.clear_all_browsing_data();
+        }
+        self.chrome_cookie_context = None;
+        self.chrome_tab_id = None;
+
         let now = std::time::Instant::now();
         let deadline = *self
             .chrome_init_deadline
@@ -444,11 +604,14 @@ impl App {
             *control_flow = ControlFlow::WaitUntil(deadline);
             return;
         }
-        let Some(factory) = self.chrome_factory.take() else {
-            return;
+        let result = {
+            let Some(factory) = self.chrome_factory.as_mut() else {
+                return;
+            };
+            factory(&self.window, &self.webview, active, active_tab)
         };
         self.chrome_init_deadline = None;
-        match factory(&self.window, &self.webview) {
+        match result {
             Ok(panel) => {
                 let size = self.window.inner_size();
                 let _ = panel.set_bounds(wry::Rect {
@@ -460,23 +623,26 @@ impl App {
                 let _ = panel.evaluate_script(
                     "if(window.__ozvyxRefreshLayout){window.__ozvyxRefreshLayout();}",
                 );
+                self.chrome_cookie_context = Some(active);
+                self.chrome_tab_id = Some(active_tab);
                 self.chrome_webview = Some(panel);
                 self.window.set_window_icon(crate::load_window_icon());
             }
             Err(error) => {
                 let _ = std::fs::write(
-                    std::env::temp_dir().join("ozvyx-chrome-init.log"),
+                    std::env::temp_dir()
+                        .join(format!("ozvyx-chrome-init-{}.log", crate::random::token())),
                     error.to_string(),
                 );
+                self.chrome_factory = None;
+                self.chrome_webview = None;
+                self.chrome_cookie_context = None;
+                self.chrome_tab_id = None;
             }
         }
     }
 
     fn push_tabs_state(&self) {
-        self.tabs.push_state(&self.webview);
-        if let Some(webview) = self.incognito_webview.as_ref() {
-            self.tabs.push_state(webview);
-        }
         if let Some(chrome) = self.chrome_webview.as_ref() {
             self.tabs.push_state(chrome);
         }
@@ -573,16 +739,20 @@ impl App {
     #[cfg(feature = "native-renderer")]
     fn handle_native_loaded(
         &mut self,
+        tab_id: u32,
         request_id: u64,
         url: String,
         result: Result<(String, String), String>,
     ) {
-        let is_current = self
-            .native_window
-            .as_ref()
-            .map(|native| native.state.request_id == request_id)
-            .unwrap_or(false);
-        if !is_current || self.tabs.active_incognito() {
+        let is_current = self.native_active
+            && tab_id == self.tabs.active
+            && !self.tabs.active_incognito()
+            && self
+                .native_window
+                .as_ref()
+                .map(|native| native.state.request_id == request_id && native.state.url == url)
+                .unwrap_or(false);
+        if !is_current {
             return;
         }
         if !should_use_native(&url, self.custom_engine.load(Ordering::Relaxed)) {
@@ -621,6 +791,13 @@ impl App {
         let Some(navigation) = self.active_navigation() else {
             return;
         };
+        if self.tabs.active_incognito() {
+            self.incognito_sender_tab_id
+                .store(self.tabs.active, Ordering::Relaxed);
+        } else {
+            self.normal_sender_tab_id
+                .store(self.tabs.active, Ordering::Relaxed);
+        }
         navigation.prepare(url);
         let _ = webview.load_url(url);
     }
@@ -635,6 +812,8 @@ impl App {
             return;
         }
         let incognito = self.tabs.active_incognito();
+        self.active_tab_id
+            .store(self.tabs.active, Ordering::Relaxed);
         self.incognito.store(incognito, Ordering::Relaxed);
         if incognito && !self.ensure_incognito_webview() {
             return;
@@ -665,10 +844,12 @@ impl App {
         };
         self.show_native();
         self.tabs.update_active(String::new(), url.clone());
+        let tab_id = self.tabs.active;
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             let result = native_engine::fetch(&url);
             let _ = proxy.send_event(TabEvent::NativeLoaded {
+                tab_id,
                 request_id,
                 url,
                 result,

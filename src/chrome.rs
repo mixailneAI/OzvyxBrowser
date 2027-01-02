@@ -23,7 +23,7 @@ pub const CHROME_JS: &str = r#"
   var LIGHT = '__THEME__' === 'light';
   var ANIM = '__ANIMATIONS__' === 'true';
   var ACCENT = '__ACCENT__';
-  var API = 'http://127.0.0.1:18765';
+  var API = location.origin === 'http://localhost:18765' ? location.origin : 'http://127.0.0.1:18765';
   var CONTENT_URL = HOME;
   var activeTabId = 0;
   var tabIds = [];
@@ -80,7 +80,8 @@ pub const CHROME_JS: &str = r#"
     if (!internal && !/^https?:\/\//i.test(url)) return;
     if (CHROME_UI) {
       post({ type: 'navigate', url: url });
-    } else if (/^https?:\/\//i.test(url) && url.indexOf(API + '/') !== 0) {
+    } else if (location.href.indexOf(API + '/') === 0 &&
+               /^https?:\/\//i.test(url) && url.indexOf(API + '/') !== 0) {
       post({ type: 'navigate', url: url });
     } else if (location.href.indexOf(API + '/') !== 0 && url.indexOf(API + '/') === 0) {
       return;
@@ -101,7 +102,8 @@ pub const CHROME_JS: &str = r#"
       e.preventDefault();
       return;
     }
-    if (/^https?:\/\//i.test(link.href) && link.href.indexOf(API + '/') !== 0) {
+    if (location.href.indexOf(API + '/') === 0 &&
+        /^https?:\/\//i.test(link.href) && link.href.indexOf(API + '/') !== 0) {
       e.preventDefault();
       post({ type: 'navigate', url: link.href });
     }

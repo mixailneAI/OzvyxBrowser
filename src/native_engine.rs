@@ -13,6 +13,7 @@ use url::Url;
 
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PAGE_HEIGHT: u32 = 16_384;
+const MAX_HTML_DEPTH: usize = 256;
 const PAGE_MARGIN: i32 = 24;
 
 #[derive(Clone, Debug)]
@@ -390,6 +391,7 @@ impl Renderer<'_> {
                     .attr("href")
                     .and_then(|href| self.base_url.join(href).ok())
                     .map(|url| url.to_string())
+                    .filter(|url| crate::engine::is_external_http(url))
                     .or(inherited_link);
                 for child in &node.children {
                     self.render_node(child, cursor, &style, link.clone());
@@ -467,7 +469,10 @@ impl Renderer<'_> {
                 style.font_size,
                 style.color,
             );
-            if let Some(url) = link.as_ref() {
+            if let Some(url) = link
+                .as_ref()
+                .filter(|url| crate::engine::is_external_http(url))
+            {
                 self.links.push(Link {
                     x: start_x as i32,
                     y: cursor.y as i32,
@@ -810,6 +815,7 @@ fn parse_html(source: &str) -> Node {
         source,
         pos: 0,
         stack: vec![Node::element("#root")],
+        suppressed: Vec::new(),
     };
     parser.run()
 }
@@ -818,6 +824,7 @@ struct HtmlParser<'a> {
     source: &'a str,
     pos: usize,
     stack: Vec<Node>,
+    suppressed: Vec<String>,
 }
 
 impl HtmlParser<'_> {
@@ -837,6 +844,31 @@ impl HtmlParser<'_> {
                     .unwrap_or(self.source.len());
                 continue;
             }
+            if !self.suppressed.is_empty() {
+                if self.source[self.pos..].starts_with("</") {
+                    self.close_suppressed_tag();
+                    continue;
+                }
+                if self.source[self.pos..].starts_with('<')
+                    && let Some((node, end, self_closing)) = self.start_tag()
+                {
+                    if matches!(node.tag.as_str(), "script" | "style") {
+                        self.pos = self.raw_text_end(&node.tag, end);
+                    } else {
+                        if !self_closing && !is_void(&node.tag) {
+                            self.suppressed.push(node.tag);
+                        }
+                        self.pos = end;
+                    }
+                    continue;
+                }
+                let next = self.source[self.pos..]
+                    .find('<')
+                    .map(|offset| self.pos + offset)
+                    .unwrap_or(self.source.len());
+                self.pos = if next == self.pos { self.pos + 1 } else { next };
+                continue;
+            }
             if self.source[self.pos..].starts_with("</") {
                 self.close_tag();
                 continue;
@@ -846,9 +878,18 @@ impl HtmlParser<'_> {
             {
                 let raw_text = matches!(node.tag.as_str(), "script" | "style");
                 if raw_text {
-                    self.raw_text_node(node, end);
+                    if self.stack.len() >= MAX_HTML_DEPTH {
+                        self.pos = self.raw_text_end(&node.tag, end);
+                    } else {
+                        self.raw_text_node(node, end);
+                    }
                 } else if self_closing || is_void(&node.tag) {
-                    self.stack.last_mut().unwrap().children.push(node);
+                    if self.stack.len() < MAX_HTML_DEPTH {
+                        self.stack.last_mut().unwrap().children.push(node);
+                    }
+                    self.pos = end;
+                } else if self.stack.len() >= MAX_HTML_DEPTH {
+                    self.suppressed.push(node.tag);
                     self.pos = end;
                 } else {
                     self.stack.push(node);
@@ -876,6 +917,38 @@ impl HtmlParser<'_> {
             self.stack.last_mut().unwrap().children.push(node);
         }
         self.stack.pop().unwrap()
+    }
+
+    fn close_suppressed_tag(&mut self) {
+        let Some(end) = self.tag_end(self.pos) else {
+            self.pos = self.source.len();
+            self.suppressed.clear();
+            return;
+        };
+        let name = self.source[self.pos + 2..end]
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if let Some(index) = self.suppressed.iter().rposition(|tag| tag == &name) {
+            self.suppressed.truncate(index);
+        }
+        self.pos = end + 1;
+    }
+
+    fn raw_text_end(&self, tag: &str, end: usize) -> usize {
+        let closing = format!("</{}", tag);
+        let close_start = self.source[end..]
+            .to_ascii_lowercase()
+            .find(&closing)
+            .map(|offset| end + offset)
+            .unwrap_or(self.source.len());
+        if close_start >= self.source.len() {
+            return self.source.len();
+        }
+        self.tag_end(close_start)
+            .map(|tag_end| tag_end + 1)
+            .unwrap_or(self.source.len())
     }
 
     fn close_tag(&mut self) {
@@ -1120,5 +1193,38 @@ mod tests {
         );
         assert!(page.height > 1);
         assert!(page.pixels.len() >= 120);
+    }
+
+    #[test]
+    fn native_links_cannot_target_the_local_api() {
+        let page = render_html(
+            "<body><a href=\"http://127.0.0.1:18765/api/settings\">private</a><a href=\"https://example.com/allowed\">public</a></body>",
+            "https://example.com/",
+            320,
+            None,
+        );
+        assert!(!page.links.iter().any(|link| link.url.contains("18765")));
+        assert!(
+            page.links
+                .iter()
+                .any(|link| link.url == "https://example.com/allowed")
+        );
+    }
+
+    #[test]
+    fn deeply_nested_html_is_depth_limited() {
+        let mut source = String::from("<body>");
+        for _ in 0..1_000 {
+            source.push_str("<div>");
+        }
+        source.push('x');
+        for _ in 0..1_000 {
+            source.push_str("</div>");
+        }
+        source.push_str("<p>after</p></body>");
+        let document = parse_html(&source);
+        assert!(find_element(&document, "p").is_some());
+        let page = render_html(&source, "https://example.com/", 120, None);
+        assert!(page.height > 0);
     }
 }

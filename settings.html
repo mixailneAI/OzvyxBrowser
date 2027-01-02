@@ -369,7 +369,7 @@
 </main>
 <footer class="app-footer">Разработан mixailneAI</footer>
 <script>
-  var API = 'http://127.0.0.1:18765';
+  var API = location.origin === 'http://localhost:18765' ? location.origin : 'http://127.0.0.1:18765';
   function postJSON(path, data) {
     return fetch(API + path, {
       method: 'POST',

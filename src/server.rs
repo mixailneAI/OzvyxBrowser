@@ -1,6 +1,5 @@
 //! Локальный HTTP-сервер: статичные внутренние страницы и JSON API.
 
-use std::hash::{BuildHasher, Hasher};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -15,10 +14,12 @@ use crate::update::{self, UpdateInfo};
 use crate::websearch;
 
 pub const API_PORT: u16 = 18765;
+pub type SharedSessionToken = Arc<Mutex<String>>;
 
 static API_LOG_LOCK: Mutex<()> = Mutex::new(());
 const MAX_API_LOG_BYTES: u64 = 256 * 1024;
 const MAX_SERVER_CONNECTIONS: usize = 64;
+const SECURITY_HEADERS: &str = "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: frame-ancestors 'none'\r\nReferrer-Policy: no-referrer\r\n";
 
 struct ConnectionGuard(Arc<AtomicUsize>);
 
@@ -28,61 +29,8 @@ impl Drop for ConnectionGuard {
     }
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(&mut output, "{:02x}", byte);
-    }
-    output
-}
-
-fn fallback_session_token() -> String {
-    let random = std::collections::hash_map::RandomState::new();
-    let mut bytes = [0u8; 32];
-    for (index, chunk) in bytes.chunks_mut(8).enumerate() {
-        let mut hasher = random.build_hasher();
-        hasher.write_u64(index as u64);
-        chunk.copy_from_slice(&hasher.finish().to_le_bytes());
-    }
-    encode_hex(&bytes)
-}
-
 pub fn new_session_token() -> String {
-    let mut bytes = [0u8; 32];
-    let random_filled = {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::Security::Cryptography::{
-                BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
-            };
-            let status = unsafe {
-                BCryptGenRandom(
-                    std::ptr::null_mut(),
-                    bytes.as_mut_ptr(),
-                    bytes.len() as u32,
-                    BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-                )
-            };
-            status >= 0
-        }
-        #[cfg(unix)]
-        {
-            use std::io::Read as _;
-            std::fs::File::open("/dev/urandom")
-                .and_then(|mut file| file.read_exact(&mut bytes))
-                .is_ok()
-        }
-        #[cfg(not(any(windows, unix)))]
-        {
-            false
-        }
-    };
-    if random_filled {
-        encode_hex(&bytes)
-    } else {
-        fallback_session_token()
-    }
+    crate::random::token()
 }
 
 /// Все общие состояния сервера в одном месте.
@@ -96,7 +44,7 @@ pub struct ServerState {
     pub history: Arc<Mutex<Vec<HistoryEntry>>>,
     pub update_info: Arc<Mutex<Option<UpdateInfo>>>,
     pub downloads: Arc<Mutex<DownloadManager>>,
-    pub incognito: Arc<AtomicBool>,
+    pub incognito_downloads: Arc<Mutex<DownloadManager>>,
     pub custom_engine: Arc<AtomicBool>,
     pub settings_path: String,
     pub index_path: String,
@@ -106,7 +54,14 @@ pub struct ServerState {
     pub history_path: String,
     pub data_dir: String,
     pub static_dir: String,
-    pub session_token: String,
+    pub normal_session_token: String,
+    pub incognito_session_token: SharedSessionToken,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApiContext {
+    Normal,
+    Incognito,
 }
 
 pub fn start_server(state: ServerState) -> std::io::Result<u16> {
@@ -139,7 +94,7 @@ fn handle(mut stream: std::net::TcpStream, state: ServerState) {
     if result.is_err() {
         let body = "{\"error\":\"internal\"}";
         let response = format!(
-            "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{SECURITY_HEADERS}\r\n{}",
             body.len(),
             body
         );
@@ -155,7 +110,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         None => {
             let body = "{\"error\":\"bad_request\"}";
             let response = format!(
-                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{SECURITY_HEADERS}\r\n{}",
                 body.len(),
                 body
             );
@@ -167,13 +122,22 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
-    let api_allowed = api_request_allowed(&req, path, &state.session_token);
+    let incognito_token = state
+        .incognito_session_token
+        .lock()
+        .map(|token| token.clone())
+        .unwrap_or_default();
+    let api_context =
+        api_request_context(&req, path, &state.normal_session_token, &incognito_token);
     let host_allowed = request_host_allowed(&req);
+    let api_allowed = host_allowed && (path.starts_with("/api/health") || api_context.is_some());
 
     if method == "GET" && !path.starts_with("/api/") && host_allowed {
         let clean = path.split_once('?').map(|(p, _)| p).unwrap_or(path);
         if clean == "/favicon.ico" {
-            let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+            let response =
+                format!("HTTP/1.1 204 No Content\r\nConnection: close\r\n{SECURITY_HEADERS}\r\n");
+            let _ = stream.write_all(response.as_bytes());
             return;
         }
         if let Some(asset_name) = clean.strip_prefix("/assets/") {
@@ -188,7 +152,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
                     "image/x-icon"
                 };
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n{SECURITY_HEADERS}\r\n",
                     content_type,
                     bytes.len()
                 );
@@ -211,8 +175,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
                 && let Ok(bytes) = std::fs::read(format!("{}/{}", state.static_dir, name))
             {
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nSet-Cookie: ozvyx_session={}; HttpOnly; SameSite=Strict; Path=/\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    state.session_token,
+                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{SECURITY_HEADERS}\r\n",
                     bytes.len()
                 );
                 let _ = stream.write_all(header.as_bytes());
@@ -222,7 +185,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         }
     }
 
-    let incognito = state.incognito.load(Ordering::Relaxed);
+    let incognito = api_context == Some(ApiContext::Incognito);
     let incognito_forbidden = incognito && incognito_forbidden_path(path);
     let (status, body) = if (!path.starts_with("/api/") && !host_allowed)
         || (path.starts_with("/api/") && !api_allowed)
@@ -355,15 +318,30 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
             storage::history_to_json(&state.history.lock().unwrap()),
         )
     } else if method == "GET" && path == "/api/downloads" {
-        (200, state.downloads.lock().unwrap().to_json())
+        let manager = if incognito {
+            &state.incognito_downloads
+        } else {
+            &state.downloads
+        };
+        (200, manager.lock().unwrap().to_json())
     } else if method == "POST" && path == "/api/downloads/clear" {
-        let mut manager = state.downloads.lock().unwrap();
+        let manager = if incognito {
+            &state.incognito_downloads
+        } else {
+            &state.downloads
+        };
+        let mut manager = manager.lock().unwrap();
         manager.clear_finished();
         (200, manager.to_json())
     } else if method == "POST" && path == "/api/downloads/open" {
         let data = request_json_body(&req);
         let id = data["id"].as_u64().unwrap_or(0);
-        let path = state.downloads.lock().unwrap().path_for_id(id);
+        let manager = if incognito {
+            &state.incognito_downloads
+        } else {
+            &state.downloads
+        };
+        let path = manager.lock().unwrap().path_for_id(id);
         match path {
             Some(path) => match downloads::open_folder(&path) {
                 Ok(()) => (200, "{\"ok\":true}".to_string()),
@@ -568,7 +546,6 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
             if let Some(v) = json_param_opt(&data, "incognito") {
                 let value = v == "true" || v == "1";
                 s.incognito = value;
-                state.incognito.store(value, Ordering::Relaxed);
             }
             if let Some(v) = json_param_opt(&data, "accent")
                 && storage::is_hex_color(&v)
@@ -605,7 +582,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         log_path,
         status
     );
-    if !incognito {
+    if api_context == Some(ApiContext::Normal) {
         append_api_log(&state.data_dir, &log_line);
     }
 
@@ -618,7 +595,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
         _ => "Error",
     };
     let response = format!(
-        "HTTP/1.1 {} {}\r\nCache-Control: no-store\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {} {}\r\nCache-Control: no-store\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{SECURITY_HEADERS}\r\n{}",
         status,
         reason,
         body.len(),
@@ -711,25 +688,34 @@ fn request_host_allowed(request: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn api_request_allowed(request: &str, path: &str, session_token: &str) -> bool {
-    if path.starts_with("/api/health") {
-        return true;
-    }
-    if session_token.is_empty()
+fn api_request_context(
+    request: &str,
+    path: &str,
+    normal_token: &str,
+    incognito_token: &str,
+) -> Option<ApiContext> {
+    if path.starts_with("/api/health")
+        || normal_token.is_empty()
+        || incognito_token.is_empty()
         || !request_host_allowed(request)
-        || !session_cookie_valid(request, session_token)
     {
-        return false;
+        return None;
     }
+    let context = session_cookie_context(request, normal_token, incognito_token)?;
     if header_value(request, "sec-fetch-site")
         .map(|value| value.eq_ignore_ascii_case("same-origin"))
         .unwrap_or(false)
     {
-        return true;
+        return Some(context);
     }
-    header_value(request, "origin")
+    if header_value(request, "origin")
         .map(|origin| origin == "http://127.0.0.1:18765" || origin == "http://localhost:18765")
         .unwrap_or(false)
+    {
+        Some(context)
+    } else {
+        None
+    }
 }
 
 fn token_equals(left: &str, right: &str) -> bool {
@@ -743,20 +729,25 @@ fn token_equals(left: &str, right: &str) -> bool {
     difference == 0
 }
 
-fn session_cookie_valid(request: &str, session_token: &str) -> bool {
-    header_value(request, "cookie")
-        .map(|cookies| {
-            cookies.split(';').any(|cookie| {
-                cookie
-                    .trim()
-                    .split_once('=')
-                    .map(|(name, value)| {
-                        name == "ozvyx_session" && token_equals(value, session_token)
-                    })
-                    .unwrap_or(false)
-            })
-        })
-        .unwrap_or(false)
+fn session_cookie_context(
+    request: &str,
+    normal_token: &str,
+    incognito_token: &str,
+) -> Option<ApiContext> {
+    let cookies = header_value(request, "cookie")?;
+    cookies.split(';').find_map(|cookie| {
+        let (name, value) = cookie.trim().split_once('=')?;
+        if name != "ozvyx_session" {
+            return None;
+        }
+        if token_equals(value, normal_token) {
+            Some(ApiContext::Normal)
+        } else if token_equals(value, incognito_token) {
+            Some(ApiContext::Incognito)
+        } else {
+            None
+        }
+    })
 }
 
 fn append_api_log(data_dir: &str, line: &str) {
@@ -773,11 +764,21 @@ fn append_api_log(data_dir: &str, line: &str) {
         let _ = std::fs::remove_file(&rotated);
         let _ = std::fs::rename(&path, rotated);
     }
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
     {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    if let Ok(mut file) = options.open(&path) {
+        #[cfg(windows)]
+        let _ = storage::protect_windows_file(&path);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
         let _ = file.write_all(line.as_bytes());
     }
 }
@@ -797,6 +798,8 @@ fn incognito_forbidden_path(path: &str) -> bool {
         || path.starts_with("/api/bookmarks")
         || path.starts_with("/api/secrets")
         || path.starts_with("/api/quick")
+        || path.starts_with("/api/settings/set")
+        || path.starts_with("/api/update/")
 }
 
 fn is_empty_search_request(path: &str) -> bool {
@@ -831,7 +834,7 @@ fn query_param_opt(path: &str, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_API_LOG_BYTES, api_request_allowed, append_api_log, header_value,
+        ApiContext, MAX_API_LOG_BYTES, api_request_context, append_api_log, header_value,
         incognito_forbidden_path, new_session_token, read_request, request_json_body,
     };
     use std::io::{Cursor, Read};
@@ -856,6 +859,8 @@ mod tests {
             "/api/bookmarks",
             "/api/secrets/reveal",
             "/api/quick",
+            "/api/settings/set",
+            "/api/update/install",
         ] {
             assert!(
                 incognito_forbidden_path(path),
@@ -864,7 +869,7 @@ mod tests {
         }
         for path in [
             "/api/settings",
-            "/api/settings/set",
+            "/api/downloads",
             "/api/search",
             "/api/suggest",
             "/api/websearch",
@@ -902,36 +907,68 @@ mod tests {
 
     #[test]
     fn api_requires_loopback_host_and_valid_session() {
-        let token = "0123456789abcdef0123456789abcdef";
-        let local = format!(
-            "GET /api/settings HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nSec-Fetch-Site: same-origin\r\nCookie: theme=dark; ozvyx_session={}\r\n\r\n",
-            token
-        );
+        let normal = "0123456789abcdef0123456789abcdef";
+        let incognito = "fedcba9876543210fedcba9876543210";
+        let request_with = |token: &str| {
+            format!(
+                "GET /api/settings HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nSec-Fetch-Site: same-origin\r\nCookie: theme=dark; ozvyx_session={}\r\n\r\n",
+                token
+            )
+        };
+        let local = request_with(normal);
+        let private = request_with(incognito);
         let missing_cookie = "GET /api/settings HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nSec-Fetch-Site: same-origin\r\n\r\n";
         let wrong_cookie = "GET /api/settings HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nSec-Fetch-Site: same-origin\r\nCookie: ozvyx_session=wrong\r\n\r\n";
         let rebound = "GET /api/settings HTTP/1.1\r\nHost: evil.example:18765\r\nSec-Fetch-Site: same-origin\r\nCookie: ozvyx_session=0123456789abcdef0123456789abcdef\r\n\r\n";
         let cross_site = "GET /api/settings HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nSec-Fetch-Site: cross-site\r\nOrigin: https://evil.example\r\nCookie: ozvyx_session=0123456789abcdef0123456789abcdef\r\n\r\n";
-        assert!(api_request_allowed(&local, "/api/settings", token));
-        assert!(!api_request_allowed(missing_cookie, "/api/settings", token));
-        assert!(!api_request_allowed(wrong_cookie, "/api/settings", token));
-        assert!(!api_request_allowed(rebound, "/api/settings", token));
-        assert!(!api_request_allowed(cross_site, "/api/settings", token));
-        assert!(api_request_allowed(
-            "GET /api/health HTTP/1.1\r\n\r\n",
-            "/api/health",
-            token
-        ));
+        assert_eq!(
+            api_request_context(&local, "/api/settings", normal, incognito),
+            Some(ApiContext::Normal)
+        );
+        assert_eq!(
+            api_request_context(&private, "/api/settings", normal, incognito),
+            Some(ApiContext::Incognito)
+        );
+        assert_eq!(
+            api_request_context(missing_cookie, "/api/settings", normal, incognito),
+            None
+        );
+        assert_eq!(
+            api_request_context(wrong_cookie, "/api/settings", normal, incognito),
+            None
+        );
+        assert_eq!(
+            api_request_context(rebound, "/api/settings", normal, incognito),
+            None
+        );
+        assert_eq!(
+            api_request_context(cross_site, "/api/settings", normal, incognito),
+            None
+        );
+        assert_eq!(
+            api_request_context(
+                "GET /api/health HTTP/1.1\r\n\r\n",
+                "/api/health",
+                normal,
+                incognito
+            ),
+            None
+        );
     }
 
     #[test]
     fn headers_cannot_be_injected_through_body() {
         let request = "POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nSec-Fetch-Site: same-origin\r\n\r\nCookie: ozvyx_session=0123456789abcdef0123456789abcdef";
         assert_eq!(header_value(request, "cookie"), None);
-        assert!(!api_request_allowed(
-            request,
-            "/api/settings",
-            "0123456789abcdef0123456789abcdef"
-        ));
+        assert!(
+            api_request_context(
+                request,
+                "/api/settings",
+                "0123456789abcdef0123456789abcdef",
+                "fedcba9876543210fedcba9876543210"
+            )
+            .is_none()
+        );
     }
 
     #[test]

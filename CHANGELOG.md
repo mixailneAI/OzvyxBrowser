@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.1] - 2027-01-02
+
+### Security
+
+- Removed session tokens from injected page JavaScript and moved authentication to verified HttpOnly WebView cookies.
+- Isolated normal, chrome, and per-session private WebView profiles; unsupported private-mode runtimes now fail closed.
+- Rotated private API tokens and cleared private browsing/download state when the last incognito tab closes.
+- Restricted privileged IPC actions by source context and tab, bound chrome/native events to the active tab and private profile, and disabled untrusted clipboard access.
+- Bound download callbacks to WebView generations with exact staging-path checks and a hard pending-download limit.
+- Blocked IPv6 site-local `fec0::/10` fetch destinations and made installer publication atomic and idempotent in CI.
+- Hardened download paths and failure reporting, update temporary files, installer launch errors, API headers, and log permissions.
+
+### Fixed
+
+- Preserved the rest of deeply nested HTML instead of truncating it at the parser depth limit.
+- Skipped background update checks while incognito is active.
+
 ## [1.0.0] - 2027-01-01
 
 ### Added

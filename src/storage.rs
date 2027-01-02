@@ -2,9 +2,6 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 const MAX_HISTORY_FILE_BYTES: usize = 1_000_000;
 const MAX_HISTORY_QUERY_BYTES: usize = 2_048;
@@ -38,7 +35,7 @@ fn acl_error(stage: &str) -> std::io::Error {
 }
 
 #[cfg(windows)]
-fn protect_windows_file(path: &Path) -> std::io::Result<()> {
+pub(crate) fn protect_windows_file(path: &Path) -> std::io::Result<()> {
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
@@ -129,9 +126,15 @@ pub(crate) fn write_atomic(path: &str, contents: &str, private: bool) -> std::io
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    #[cfg(unix)]
+    let parent_existed = parent.exists();
     std::fs::create_dir_all(parent)?;
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let temporary = parent.join(format!(".ozvyx-{}-{}.tmp", std::process::id(), counter));
+    #[cfg(unix)]
+    if private && !parent_existed {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let temporary = parent.join(format!(".ozvyx-{}.tmp", crate::random::token()));
     let result = (|| {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -141,15 +144,15 @@ pub(crate) fn write_atomic(path: &str, contents: &str, private: bool) -> std::io
             options.mode(0o600);
         }
         let mut file = options.open(&temporary)?;
+        #[cfg(windows)]
+        if private {
+            protect_windows_file(&temporary)?;
+        }
         file.write_all(contents.as_bytes())?;
         #[cfg(unix)]
         if private {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600))?;
-        }
-        #[cfg(windows)]
-        if private {
-            protect_windows_file(&temporary)?;
         }
         std::fs::rename(&temporary, path)
     })();
@@ -236,7 +239,7 @@ impl Settings {
     }
 
     pub fn save(&self, path: &str) {
-        if let Err(error) = write_atomic(path, &settings_to_json(self), false) {
+        if let Err(error) = write_atomic(path, &settings_to_json(self), true) {
             eprintln!("Failed to save settings: {}", error);
         }
     }
@@ -336,7 +339,7 @@ pub fn load_bookmarks(path: &str) -> Vec<Bookmark> {
 }
 
 pub fn save_bookmarks(bookmarks: &[Bookmark], path: &str) {
-    if let Err(error) = write_atomic(path, &bookmarks_to_json(bookmarks), false) {
+    if let Err(error) = write_atomic(path, &bookmarks_to_json(bookmarks), true) {
         eprintln!("Failed to save bookmarks: {}", error);
     }
 }
@@ -399,7 +402,7 @@ pub fn load_quick(path: &str) -> Vec<QuickSite> {
 }
 
 pub fn save_quick(sites: &[QuickSite], path: &str) {
-    if let Err(error) = write_atomic(path, &quick_to_json(sites), false) {
+    if let Err(error) = write_atomic(path, &quick_to_json(sites), true) {
         eprintln!("Failed to save quick sites: {}", error);
     }
 }
@@ -449,7 +452,7 @@ pub fn load_history(path: &str) -> Vec<HistoryEntry> {
 
 pub fn save_history(entries: &[HistoryEntry], path: &str) {
     let json = history_to_json_bounded(entries);
-    if let Err(error) = write_atomic(path, &json, false) {
+    if let Err(error) = write_atomic(path, &json, true) {
         eprintln!("Failed to save history: {}", error);
     }
 }

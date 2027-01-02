@@ -201,7 +201,7 @@ pub fn save_index(index: &mut SearchIndex, path: &str) {
         eprintln!("Failed to save search index: serialized index exceeds budget");
         return;
     }
-    if let Err(error) = crate::storage::write_atomic(path, &json, false) {
+    if let Err(error) = crate::storage::write_atomic(path, &json, true) {
         eprintln!("Failed to save search index: {}", error);
     }
 }
