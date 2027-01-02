@@ -137,6 +137,34 @@
   .danger-btn:hover { background: rgba(224,108,117,0.12); }
   .danger-btn:active { transform: scale(0.97); }
   .status { font-size: 13px; color: var(--faint); margin-top: 10px; min-height: 18px; }
+  .card .update-info {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin: 14px 0 0; padding: 12px 14px;
+    background: var(--input); border: 1px solid var(--border); border-radius: 12px;
+  }
+  .card .update-info .home-btn { margin-left: 0; }
+  .update-install-btn {
+    background: linear-gradient(135deg,var(--accent),var(--accent2));
+    color: #fff; border-color: transparent; font-weight: 600;
+  }
+  .update-info a { color: var(--accent2); font-size: 13px; text-underline-offset: 3px; }
+  .update-info a:hover { color: var(--accent); }
+  .card .update-status {
+    min-height: 20px; display: flex; align-items: center; gap: 8px;
+    margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45;
+  }
+  .card .update-status:empty { display: none; }
+  .card .update-status.is-busy::before {
+    content: ''; width: 14px; height: 14px; flex: 0 0 auto;
+    border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: settingsSpin .8s linear infinite;
+  }
+  .card .update-status.is-error { color: #f87171; }
+  body.light .card .update-status.is-error { color: #b91c1c; }
+  .card .update-status.is-success { color: var(--accent2); }
+  .home-btn:disabled { opacity: .6; cursor: wait; transform: none; }
+  @keyframes settingsSpin { to { transform: rotate(360deg); } }
   .count { font-size: 26px; font-weight: 700; color: var(--accent); }
   .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
   .swatch {
@@ -170,6 +198,9 @@
   @media (max-width: 480px) {
     .section-nav { position: static; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
     .secret-form .home-btn { flex: 1 1 100%; }
+    .card .update-info { align-items: flex-start; }
+    .card .update-info .update-install-btn { flex: 1 1 120px; }
+    .card .update-info a { flex: 1 1 100%; }
   }
   @media (prefers-reduced-motion: reduce) {
     *:hover, *:active { transform: none !important; }
@@ -255,7 +286,8 @@
         <span class="slider"></span>
       </label>
     </div>
-    <div id="updateInfo" class="desc" style="margin-top:12px;margin-bottom:0;display:none"></div>
+    <div id="updateInfo" class="desc update-info" style="display:none"></div>
+    <div id="updateStatus" class="update-status" role="status" aria-live="polite"></div>
   </div>
   <div class="card" style="animation-delay: 350ms">
     <div class="row">
@@ -613,21 +645,72 @@
       document.getElementById('historyStatus').textContent = 'Не удалось очистить историю';
     });
   });
+  function installBrowserUpdate(version, button) {
+    var status = document.getElementById('updateStatus');
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Загрузка…';
+    status.className = 'update-status is-busy';
+    status.textContent = 'Скачиваем и проверяем установщик…';
+    postJSON('/api/update/install', { version: version })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok) throw new Error((data && data.error) || 'update_failed');
+          return data;
+        });
+      })
+      .then(function () {
+        status.className = 'update-status is-success';
+        status.textContent = 'Установщик запущен';
+        button.textContent = 'Запущен';
+      })
+      .catch(function (error) {
+        var messages = {
+          update_not_available: 'Обновление недоступно',
+          unsupported_platform: 'Автоустановка доступна только в Windows',
+          download_failed: 'Не удалось скачать установщик',
+          checksum_not_published: 'Контрольная сумма ещё не опубликована',
+          installer_not_published: 'Установщик для этой версии ещё не опубликован',
+          checksum_mismatch: 'Файл не прошёл проверку',
+          download_too_large: 'Установщик слишком большой',
+          launch_failed: 'Не удалось запустить установщик'
+        };
+        status.className = 'update-status is-error';
+        status.textContent = messages[error.message] || 'Не удалось запустить обновление';
+        button.disabled = false;
+        button.textContent = 'Обновить';
+      });
+  }
   function refreshUpdate() {
     fetch(API + '/api/update').then(function (r) { return r.json(); }).then(function (u) {
       document.getElementById('currentVersion').textContent = u.current || '—';
       var info = document.getElementById('updateInfo');
+      var status = document.getElementById('updateStatus');
+      status.className = 'update-status';
+      status.textContent = '';
       if (u.available) {
         info.innerHTML = '';
         var span = document.createElement('span');
-        span.textContent = 'Доступна новая версия: ' + (u.version || '') + ' ';
-        var a = document.createElement('a');
-        a.href = u.url;
-        a.textContent = 'Страница релиза';
-        a.style.color = 'var(--accent)';
+        span.textContent = 'Доступна новая версия: ' + (u.version || '');
         info.appendChild(span);
-        info.appendChild(a);
-        info.style.display = 'block';
+        if (u.install_supported !== false) {
+          var installButton = document.createElement('button');
+          installButton.type = 'button';
+          installButton.className = 'home-btn update-install-btn';
+          installButton.textContent = 'Обновить';
+          installButton.addEventListener('click', function () {
+            installBrowserUpdate(u.version, installButton);
+          });
+          info.appendChild(installButton);
+        }
+        if (u.url) {
+          var a = document.createElement('a');
+          a.href = u.url;
+          a.textContent = 'Страница релиза';
+          a.rel = 'noopener noreferrer';
+          info.appendChild(a);
+        }
+        info.style.display = 'flex';
       } else {
         info.style.display = 'none';
       }

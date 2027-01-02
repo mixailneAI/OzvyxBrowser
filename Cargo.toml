@@ -14,6 +14,7 @@ wry = "0.58.2"
 serde_json = "1"
 ureq = { version = "2", features = ["charset"] }
 url = "2.5.9"
+sha2 = "0.11"
 fontdue = { version = "0.9", optional = true }
 
 [build-dependencies]

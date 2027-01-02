@@ -351,6 +351,26 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
             200,
             storage::history_to_json(&state.history.lock().unwrap()),
         )
+    } else if method == "POST" && path == "/api/update/install" {
+        let data = request_json_body(&req);
+        let version = data["version"].as_str().unwrap_or("").to_string();
+        let info = state.update_info.lock().unwrap().clone();
+        match update::install(&info, &version) {
+            Ok(version) => (
+                200,
+                serde_json::json!({ "ok": true, "version": version }).to_string(),
+            ),
+            Err(error) => {
+                let status = match error.as_str() {
+                    "update_not_available" => 409,
+                    "unsupported_platform" | "invalid_version" => 400,
+                    "checksum_not_published" | "installer_not_published" => 404,
+                    "launch_failed" => 500,
+                    _ => 502,
+                };
+                (status, serde_json::json!({ "error": error }).to_string())
+            }
+        }
     } else if method == "POST" && path.starts_with("/api/update/dismiss") {
         let data = request_json_body(&req);
         let version = data["version"].as_str().unwrap_or("").to_string();
@@ -377,6 +397,7 @@ fn handle_inner(stream: &mut std::net::TcpStream, state: &ServerState) {
             serde_json::json!({
                 "current": current,
                 "available": available,
+                "install_supported": update::install_supported(),
                 "version": version,
                 "url": url,
                 "notes": notes,

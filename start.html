@@ -147,6 +147,47 @@
   #ozvyx-root .modal button.ghost { background: var(--input-bg); color: var(--fg); }
   #ozvyx-root .modal button.ghost:hover { background: var(--glass-strong); }
   #ozvyx-root .modal button:active { transform: scale(.97); }
+  #ozvyx-root .modal.update-modal { width: min(480px,92vw); padding: 26px; }
+  #ozvyx-root .update-heading { display: flex; align-items: center; gap: 14px; }
+  #ozvyx-root .update-icon {
+    width: 48px; height: 48px; flex: 0 0 auto; display: grid; place-items: center;
+    border-radius: 15px; color: #fff;
+    background: linear-gradient(135deg,var(--accent),var(--accent2));
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  #ozvyx-root .update-icon svg { width: 24px; height: 24px; }
+  #ozvyx-root .update-eyebrow {
+    margin-bottom: 4px; color: var(--accent2); font-size: 11px; font-weight: 700;
+    letter-spacing: .14em; text-transform: uppercase;
+  }
+  #ozvyx-root .update-version {
+    display: inline-flex; margin-top: 7px; padding: 3px 9px;
+    border: 1px solid var(--glass-border); border-radius: 999px;
+    color: var(--muted); font-size: 12px;
+  }
+  #ozvyx-root .modal .update-notes { max-height: 170px; }
+  #ozvyx-root .update-status {
+    min-height: 20px; display: flex; align-items: center; gap: 8px;
+    color: var(--muted); font-size: 13px; line-height: 1.45;
+  }
+  #ozvyx-root .update-status:empty { display: none; }
+  #ozvyx-root .update-status.is-busy::before {
+    content: ''; width: 14px; height: 14px; flex: 0 0 auto;
+    border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: ozvyx-spin .8s linear infinite;
+  }
+  #ozvyx-root .update-status.is-error { color: #f87171; }
+  #ozvyx-root.light .update-status.is-error { color: #b91c1c; }
+  #ozvyx-root .update-status.is-success { color: var(--accent2); }
+  #ozvyx-root .update-release {
+    align-self: flex-start; height: auto; min-height: 24px; padding: 0; border: 0; background: none;
+    color: var(--accent2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+    text-decoration: underline; text-underline-offset: 3px;
+  }
+  #ozvyx-root .update-release:hover { color: var(--accent); }
+  #ozvyx-root .modal button:disabled { opacity: .6; cursor: wait; transform: none; filter: none; }
+  @keyframes ozvyx-spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 600px) {
     #ozvyx-start { padding: 16px 14px 32px; }
@@ -199,9 +240,18 @@
 <div class="suggestions" id="suggestions" role="listbox" aria-label="Подсказки" style="display:none"></div>
 
 <div id="updateOverlay" class="oz-overlay" aria-hidden="true">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
-    <h2 id="updateTitle" data-i18n="updateAvailable">Доступно обновление</h2>
-    <div class="notes" id="updateNotes"></div>
+  <div class="modal update-modal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+    <div class="update-heading">
+      <div class="update-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/><path d="M12 7v5l3 2"/></svg></div>
+      <div>
+        <div class="update-eyebrow">OzvyxBrowser</div>
+        <h2 id="updateTitle" data-i18n="updateAvailable">Доступно обновление</h2>
+        <div class="update-version" id="updateVersion"></div>
+      </div>
+    </div>
+    <div class="notes update-notes" id="updateNotes"></div>
+    <div class="update-status" id="updateStatus" role="status" aria-live="polite"></div>
+    <button class="update-release" id="updateRelease" type="button">Открыть страницу релиза</button>
     <div class="actions">
       <button class="ghost" id="updateLater" data-i18n="later">Позже</button>
       <button class="primary" id="updateNow" data-i18n="update">Обновить</button>
@@ -635,13 +685,68 @@
       if (!d || typeof d !== 'object') return;
       if (d.available === true) {
         updateData = d;
-        document.getElementById('updateTitle').textContent = t('updateAvailable') + ' v' + (d.version || '');
+        document.getElementById('updateVersion').textContent = d.version ? 'v' + d.version : '';
+        document.getElementById('updateVersion').style.display = d.version ? 'inline-flex' : 'none';
         document.getElementById('updateNotes').textContent = d.notes || '';
+        var status = document.getElementById('updateStatus');
+        status.className = 'update-status';
+        status.textContent = '';
+        var release = document.getElementById('updateRelease');
+        release.style.display = d.url ? 'inline-block' : 'none';
+        var button = document.getElementById('updateNow');
+        button.disabled = false;
+        button.textContent = t('update');
         openOverlay(document.getElementById('updateOverlay'), document.getElementById('updateLater'));
       }
     }).catch(function () {});
   }
   document.getElementById('updateNow').addEventListener('click', function () {
+    var button = this;
+    var status = document.getElementById('updateStatus');
+    if (!updateData) return;
+    if (updateData.install_supported === false) {
+      if (!navigateRemote(updateData.url)) {
+        status.className = 'update-status is-error';
+        status.textContent = 'Страница релиза недоступна';
+      }
+      return;
+    }
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Загрузка…';
+    status.className = 'update-status is-busy';
+    status.textContent = 'Скачиваем и проверяем установщик…';
+    postJSON('/api/update/install', { version: updateData.version })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok) throw new Error((data && data.error) || 'update_failed');
+          return data;
+        });
+      })
+      .then(function () {
+        status.className = 'update-status is-success';
+        status.textContent = 'Установщик запущен';
+        button.textContent = 'Запущен';
+        setTimeout(function () { closeOverlay(document.getElementById('updateOverlay')); }, 900);
+      })
+      .catch(function (error) {
+        var messages = {
+          update_not_available: 'Обновление недоступно',
+          unsupported_platform: 'Автоустановка доступна только в Windows',
+          download_failed: 'Не удалось скачать установщик',
+          checksum_not_published: 'Контрольная сумма ещё не опубликована',
+          installer_not_published: 'Установщик для этой версии ещё не опубликован',
+          checksum_mismatch: 'Файл не прошёл проверку',
+          download_too_large: 'Установщик слишком большой',
+          launch_failed: 'Не удалось запустить установщик'
+        };
+        status.className = 'update-status is-error';
+        status.textContent = messages[error.message] || 'Не удалось запустить обновление';
+        button.disabled = false;
+        button.textContent = t('update');
+      });
+  });
+  document.getElementById('updateRelease').addEventListener('click', function () {
     if (updateData && updateData.url) navigateRemote(updateData.url);
   });
   document.getElementById('updateLater').addEventListener('click', function () {

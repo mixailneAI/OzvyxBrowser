@@ -287,6 +287,58 @@ jobs:
             Write-Output "Published installers/$fileName to main"
           }
 
+      - name: Publish update checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem -Path 'installers' -File | Where-Object { $_.Name -match '^OzvyxBrowser-Setup-[0-9]+(?:\.[0-9]+)*\.(deb|exe|pkg)$' } | Sort-Object Name)
+          if ($files.Count -ne 3) { throw "Expected exactly three installer artifacts, found $($files.Count)" }
+          $versions = @()
+          foreach ($file in $files) {
+              if ($file.Name -match '^OzvyxBrowser-Setup-([0-9]+(?:\.[0-9]+)*)\.(deb|exe|pkg)$') {
+                  $versions += $Matches[1]
+              } else {
+                  throw "Unexpected installer artifact: $($file.Name)"
+              }
+          }
+          $uniqueVersions = @($versions | Sort-Object -Unique)
+          if ($uniqueVersions.Count -ne 1) { throw "Installer artifacts have mixed versions: $($versions -join ', ')" }
+          $version = $uniqueVersions[0]
+          $lines = @($files | ForEach-Object {
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $($_.Name)"
+          })
+          $manifestPath = Join-Path $env:TEMP "ozvyx-update-$version.sha256"
+          [IO.File]::WriteAllText($manifestPath, (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
+          $fileName = "OzvyxBrowser-Setup-$version.sha256"
+          $endpoint = "repos/$env:GITHUB_REPOSITORY/contents/installers/$fileName"
+          $existing = gh api $endpoint 2>&1
+          $existingText = $existing -join "`n"
+          $sha = $null
+          if ($LASTEXITCODE -eq 0) {
+              $sha = ($existingText | ConvertFrom-Json).sha
+          } elseif ($existingText -notmatch '404|Not Found') {
+              throw "Cannot inspect checksum manifest: $existingText"
+          }
+          $payload = @{
+              message = "chore: publish $fileName [skip ci]"
+              content = [Convert]::ToBase64String([IO.File]::ReadAllBytes($manifestPath))
+              branch = 'main'
+          }
+          if ($sha) { $payload.sha = $sha }
+          $payloadFile = Join-Path $env:TEMP "ozvyx-checksum-$PID.json"
+          [IO.File]::WriteAllText($payloadFile, ($payload | ConvertTo-Json -Depth 4))
+          try {
+              gh api $endpoint --method PUT --input $payloadFile | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'GitHub API checksum publish failed' }
+          } finally {
+              Remove-Item -LiteralPath $payloadFile -Force -ErrorAction SilentlyContinue
+              Remove-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
+          }
+          Write-Output "Published installers/$fileName to main"
+
   pages:
     name: Deploy GitHub Pages
     needs: publish-installer
