@@ -2,7 +2,7 @@
 
 ![OzvyxBrowser logo](assets/ozvyx-browser.png)
 
-![Version](https://img.shields.io/badge/version-1.0.0-8b5cf6.svg)
+![Version](https://img.shields.io/github/v/release/mixailneAI/OzvyxBrowser?include_prereleases&style=flat&color=8b5cf6)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)
 ![Rust](https://img.shields.io/badge/rust-stable-orange.svg?logo=rust)
