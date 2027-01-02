@@ -374,6 +374,17 @@ fn cb(s: &str, i: usize) -> usize {
     i
 }
 
+fn is_direct_media_url(value: &str) -> bool {
+    let Ok(url) = url::Url::parse(value) else {
+        return false;
+    };
+    if url.scheme() != "http" && url.scheme() != "https" {
+        return false;
+    }
+    let path = url.path().to_ascii_lowercase();
+    path.ends_with(".mp4") || path.ends_with(".webm")
+}
+
 /// Извлечение видео из HTML страницы сайта из веб-выдачи.
 fn extract_videos_from_page(page: &str, page_url: &str, fallback_title: &str) -> Vec<VideoResult> {
     let lower = page.to_ascii_lowercase();
@@ -462,7 +473,7 @@ fn extract_videos_from_page(page: &str, page_url: &str, fallback_title: &str) ->
                 .unwrap_or(page.len()),
         );
         let candidate = &page[start..end];
-        if candidate.ends_with(".mp4") || candidate.ends_with(".webm") {
+        if is_direct_media_url(candidate) {
             push(String::new(), candidate.to_string(), thumb.clone());
         }
         pos = end.max(start + 4);
@@ -698,6 +709,32 @@ mod tests {
             "https://example.com/",
             "fallback",
         );
+    }
+
+    #[test]
+    fn direct_media_urls_accept_query_strings_and_fragments() {
+        let page = r#"<video src="https://example.com/movie.mp4?token=abc"></video><video src="https://example.com/movie.webm#t=1"></video>"#;
+        let videos = extract_videos_from_page(page, "https://example.com/", "fallback");
+        assert_eq!(videos.len(), 2);
+        assert!(
+            videos
+                .iter()
+                .any(|video| video.url.contains("movie.mp4?token=abc"))
+        );
+        assert!(
+            videos
+                .iter()
+                .any(|video| video.url.contains("movie.webm#t=1"))
+        );
+    }
+
+    #[test]
+    fn direct_media_urls_require_an_http_media_path() {
+        assert!(is_direct_media_url(
+            "https://example.com/movie.MP4?download=1"
+        ));
+        assert!(!is_direct_media_url("https://example.com/movie.mp4.exe"));
+        assert!(!is_direct_media_url("file:///tmp/movie.mp4"));
     }
 
     #[test]

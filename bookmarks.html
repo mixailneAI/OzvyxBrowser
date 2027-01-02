@@ -7,28 +7,42 @@
 <link rel="icon" href="/assets/ozvyx-browser.ico">
 <style>
   :root {
+    color-scheme: dark;
     --bg1: #23232e; --bg2: #15151b; --bg3: #0e0e12;
     --fg: #e4e4e7; --muted: #8a8a93; --faint: #92929c;
     --card: rgba(255,255,255,0.04); --card-hover: rgba(255,255,255,0.07);
     --border: rgba(255,255,255,0.07); --input: rgba(255,255,255,0.05);
     --accent: #8b5cf6; --accent2: #06b6d4;
+    --shadow: 0 12px 32px rgba(0,0,0,0.22);
+    --danger: #e06c75; --danger-border: rgba(224,108,117,0.4);
+    --radius: 14px;
   }
   body.light {
+    color-scheme: light;
     --bg1: #e9e9f0; --bg2: #f4f4f8; --bg3: #ffffff;
     --fg: #1c1c22; --muted: #5a5a64; --faint: #65656f;
     --card: rgba(0,0,0,0.03); --card-hover: rgba(0,0,0,0.05);
     --border: rgba(0,0,0,0.08); --input: rgba(0,0,0,0.04);
+    --shadow: 0 12px 32px rgba(0,0,0,0.10);
+    --danger: #b91c1c; --danger-border: rgba(185,28,28,0.28);
   }
   html, body { margin: 0; min-height: 100vh; min-height: 100dvh; }
   *, *::before, *::after { box-sizing: border-box; }
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    border: 2px solid transparent; border-radius: 999px; background-clip: padding-box;
+  }
   button:focus-visible, a:focus-visible, input:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 3px;
   }
   body {
     background: radial-gradient(circle at 50% 0%, var(--bg1), var(--bg2) 55%, var(--bg3));
-    background-attachment: fixed;
+    background-color: var(--bg3);
     font-family: 'Segoe UI', sans-serif; color: var(--fg);
-    transition: background .3s, color .3s;
+    transition: color .2s ease;
   }
   header {
     display: flex; align-items: center; gap: 14px;
@@ -37,7 +51,7 @@
   }
   .brand {
     font-size: 22px; font-weight: 700; letter-spacing: -0.5px; cursor: pointer;
-    background: linear-gradient(90deg, #a78bfa, #22d3ee);
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
   .page-title { font-size: 18px; color: var(--muted); flex: 1; }
@@ -52,34 +66,45 @@
   main { max-width: 760px; margin: 0 auto; padding: 8px 28px 48px; }
   @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
   .card {
-    display: flex; align-items: center; gap: 12px;
-    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-    padding: 14px 18px; margin-bottom: 12px; animation: rise .35s ease both;
+    display: flex; align-items: center; gap: 12px; min-width: 0;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px; margin-bottom: 12px; animation: rise .35s ease both;
     transition: background .15s, border-color .15s, transform .15s, box-shadow .15s;
   }
-  .card:hover { background: var(--card-hover); border-color: rgba(108,92,231,0.45); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.18); }
+  .card:hover {
+    background: var(--card-hover); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    transform: translateY(-2px); box-shadow: var(--shadow);
+  }
   .info { flex: 1; min-width: 0; }
-  .info h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  .info h2 { margin: 0 0 5px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
   .info .url { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .open-btn, .del-btn {
-    border-radius: 10px; padding: 8px 16px; font-size: 14px; cursor: pointer;
-    transition: background .15s, transform .1s; flex: 0 0 auto;
+    min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 10px; padding: 8px 16px; font: inherit; font-size: 14px; cursor: pointer;
+    transition: background .15s, border-color .15s, transform .1s, filter .15s; flex: 0 0 auto;
   }
-  .open-btn { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border: none; }
+  .open-btn { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border: 1px solid transparent; }
   .open-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
-  .del-btn { background: transparent; color: #e06c75; border: 1px solid rgba(224,108,117,0.4); }
-  .del-btn:hover { background: rgba(224,108,117,0.12); transform: translateY(-1px); }
+  .del-btn { background: transparent; color: var(--danger); border: 1px solid var(--danger-border); }
+  .del-btn:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); transform: translateY(-1px); }
   .open-btn:active, .del-btn:active { transform: scale(0.97); }
-  .status { color: var(--muted); font-size: 15px; padding: 30px 0; animation: rise .3s ease backwards; }
+  .open-btn:disabled, .del-btn:disabled { opacity: .55; cursor: wait; transform: none; filter: none; }
+  .status {
+    padding: 24px; color: var(--muted); font-size: 15px; line-height: 1.5;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    animation: rise .3s ease backwards;
+  }
+  .status.is-error { color: var(--danger); border-color: var(--danger-border); }
   @media (max-width: 600px) {
     header { padding: 16px; flex-wrap: wrap; }
     .page-title { flex: 1 1 100%; }
     nav { width: 100%; }
+    nav button { flex: 1; }
     main { padding: 8px 16px 32px; }
     .card { flex-wrap: wrap; padding: 14px; }
     .info { flex: 1 1 100%; }
-    .info h2 { overflow-wrap: anywhere; }
-    .open-btn, .del-btn { flex: 1 1 auto; }
+    .open-btn, .del-btn { flex: 1 1 140px; }
+    .status { padding: 20px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *:hover, *:active { transform: none !important; }
@@ -96,7 +121,7 @@
     <button id="home" type="button">Домой</button>
   </nav>
 </header>
-<main id="list"><div class="status">Загрузка...</div></main>
+<main id="list" aria-label="Сохранённые страницы" aria-busy="true"><div class="status" role="status">Загрузка...</div></main>
 <script>
   var API = 'http://127.0.0.1:18765';
   function postJSON(path, data) {
@@ -123,11 +148,13 @@
     return safeRemoteUrl(url);
   }
   function showError(message) {
+    var previous = list.querySelector('.status.is-error');
+    if (previous) previous.remove();
     var error = document.createElement('div');
-    error.className = 'status';
+    error.className = 'status is-error';
     error.setAttribute('role', 'alert');
     error.textContent = message;
-    list.appendChild(error);
+    list.insertBefore(error, list.firstChild);
   }
 
   document.getElementById('brand').addEventListener('click', function () { location.href = 'start.html'; });
@@ -137,10 +164,11 @@
     document.body.classList.toggle('light', theme === 'light');
   }
 
-  function status(text) {
+  function status(text, isError) {
     list.innerHTML = '';
     var d = document.createElement('div');
-    d.className = 'status';
+    d.className = isError ? 'status is-error' : 'status';
+    d.setAttribute('role', isError ? 'alert' : 'status');
     d.textContent = text;
     list.appendChild(d);
   }
@@ -148,7 +176,7 @@
   function render(bookmarks) {
     list.innerHTML = '';
     if (!bookmarks.length) {
-      status('Пока ничего не сохранено. Откройте сайт и нажмите звёздочку на нижней панели.');
+      status('Пока ничего не сохранено. Откройте сайт и нажмите кнопку закладки на панели браузера.');
       return;
     }
     bookmarks.forEach(function (b, i) {
@@ -159,12 +187,15 @@
       info.className = 'info';
       var h = document.createElement('h2');
       h.textContent = b.title;
+      h.title = b.title || '';
       var u = document.createElement('div');
       u.className = 'url';
       u.textContent = b.url;
+      u.title = b.url || '';
       info.appendChild(h);
       info.appendChild(u);
       var open = document.createElement('button');
+      open.type = 'button';
       open.className = 'open-btn';
       open.textContent = 'Открыть';
       var openUrl = normalizeRemoteUrl(b.url);
@@ -175,6 +206,7 @@
         else location.href = openUrl;
       });
       var del = document.createElement('button');
+      del.type = 'button';
       del.className = 'del-btn';
       del.textContent = 'Удалить';
       del.addEventListener('click', function () {
@@ -198,6 +230,7 @@
   }
 
   function refresh() {
+    list.setAttribute('aria-busy', 'true');
     fetch(API + '/api/bookmarks').then(function (r) {
       if (!r.ok) throw new Error('Request failed');
       return r.json();
@@ -205,7 +238,9 @@
       if (!Array.isArray(bookmarks)) throw new Error('Invalid response');
       render(bookmarks);
     }).catch(function () {
-      status('Не удалось загрузить сохранённые страницы');
+      status('Не удалось загрузить сохранённые страницы', true);
+    }).then(function () {
+      list.setAttribute('aria-busy', 'false');
     });
   }
 

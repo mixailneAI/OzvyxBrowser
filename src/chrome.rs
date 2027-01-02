@@ -8,6 +8,7 @@ pub const CHROME_JS: &str = r#"
 
   var HOME = '__HOME_URL__';
   var SETTINGS = '__SETTINGS_URL__';
+  var BOOKMARKS = '__BOOKMARKS_URL__';
   var SEARCH_URL = '__SEARCH_URL__';
   var SEARCH_ENGINE = '__SEARCH_ENGINE__';
   var CHROME_UI = '__CHROME_UI__' === 'true';
@@ -26,6 +27,8 @@ pub const CHROME_JS: &str = r#"
   var activeTabId = 0;
   var tabIds = [];
   var lastTabsData = null;
+  var lastTabsSignature = '';
+  var knownTabIds = {};
 
   function post(msg) {
     try {
@@ -110,7 +113,7 @@ pub const CHROME_JS: &str = r#"
   strip.setAttribute('aria-label', 'Вкладки браузера');
   var tabsBox = document.createElement('div');
   tabsBox.id = 'ozvyx-tabs-box';
-  tabsBox.style.cssText = 'display:flex;align-items:flex-end;gap:4px;flex:0 1 auto;max-width:calc(100% - 250px);min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;';
+  tabsBox.style.cssText = 'display:flex;align-items:flex-end;gap:4px;flex:1 1 auto;max-width:none;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;';
   var newTabBtn = document.createElement('button');
   newTabBtn.textContent = '+';
   newTabBtn.title = 'Новая вкладка (Ctrl+T)';
@@ -128,23 +131,21 @@ pub const CHROME_JS: &str = r#"
   incognitoBtn.addEventListener('mouseenter', function () { incognitoBtn.style.background = PAL.iconHover; incognitoBtn.style.color = PAL.inputFg; });
   incognitoBtn.addEventListener('mouseleave', function () { incognitoBtn.style.background = 'transparent'; incognitoBtn.style.color = PAL.icon; });
   incognitoBtn.addEventListener('click', function () { post({ type: 'tab_action', action: 'new_incognito' }); });
-  var stripSpacer = document.createElement('div');
-  stripSpacer.style.cssText = 'flex:1;min-width:0;';
   strip.appendChild(tabsBox);
   strip.appendChild(newTabBtn);
   strip.appendChild(incognitoBtn);
-  strip.appendChild(stripSpacer);
 
   var WINDOW_ICONS = {
     minimize: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
     maximize: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>',
-    close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+    close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    bookmarks: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>'
   };
   var windowControls = document.createElement('div');
   windowControls.style.cssText = 'display:flex;align-items:center;align-self:stretch;margin-left:4px;flex:0 0 auto;';
   windowControls.setAttribute('role', 'group');
-  windowControls.setAttribute('aria-label', 'Управление окном');
-  function makeWindowButton(icon, label, action, isClose) {
+  windowControls.setAttribute('aria-label', 'Команды браузера');
+  function makeWindowButton(icon, label, action, isClose, onClick) {
     var b = document.createElement('button');
     b.type = 'button';
     b.innerHTML = icon;
@@ -162,10 +163,12 @@ pub const CHROME_JS: &str = r#"
     b.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
-      post({ type: 'window_action', action: action });
+      if (onClick) onClick();
+      else post({ type: 'window_action', action: action });
     });
     return b;
   }
+  windowControls.appendChild(makeWindowButton(WINDOW_ICONS.bookmarks, 'Закладки', 'bookmarks', false, function () { navigateTo(BOOKMARKS); }));
   windowControls.appendChild(makeWindowButton(WINDOW_ICONS.minimize, 'Свернуть', 'minimize', false));
   windowControls.appendChild(makeWindowButton(WINDOW_ICONS.maximize, 'Развернуть', 'maximize', false));
   windowControls.appendChild(makeWindowButton(WINDOW_ICONS.close, 'Закрыть', 'close', true));
@@ -249,7 +252,7 @@ pub const CHROME_JS: &str = r#"
     } else if (!bar.parentNode) {
       mountBar();
     }
-    refreshChromeLayout();
+    scheduleChromeLayout();
   }
 
   function setContentUrl(url) {
@@ -268,7 +271,7 @@ pub const CHROME_JS: &str = r#"
   }
 
   window.__ozvyxSetContentUrl = setContentUrl;
-  window.__ozvyxRefreshLayout = refreshChromeLayout;
+  window.__ozvyxRefreshLayout = scheduleChromeLayout;
   window.__ozvyxSettingsChanged = function (s) {
     if (!s || typeof s !== 'object') return;
     if (typeof s.search_engine === 'string') {
@@ -329,13 +332,18 @@ pub const CHROME_JS: &str = r#"
   }
 
   window.__ozvyxSetTabs = function (data) {
+    var signature = JSON.stringify(data) + '|' + (LIGHT ? 'light' : 'dark');
+    if (signature === lastTabsSignature) return;
     lastTabsData = data;
+    var nextKnownTabIds = {};
     tabsBox.innerHTML = '';
     activeTabId = data.active || 0;
     tabIds = (data.tabs || []).map(function (t) { return t.id; });
     var activeIncognito = false;
     (data.tabs || []).forEach(function (t, index) {
       var isActive = t.id === data.active;
+      var isNewTab = !knownTabIds[t.id];
+      nextKnownTabIds[t.id] = true;
       if (isActive) activeIncognito = !!t.incognito;
       var activeBg = LIGHT ? '#ffffff' : '#34343e';
       var inactiveBg = LIGHT ? '#dedee7' : '#26262c';
@@ -349,6 +357,7 @@ pub const CHROME_JS: &str = r#"
       d.className = 'ozvyx-tab';
       d.style.cssText = 'display:flex;align-items:center;gap:6px;max-width:220px;min-width:100px;height:32px;padding:0 6px 0 10px;box-sizing:border-box;background:' + (isActive ? activeBg : inactiveBg) + ';border:1px solid ' + tabBorder + ';border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;color:' + (isActive ? activeFg : inactiveFg) + ';';
       d.style.setProperty('--ozvyx-tab-index', Math.min(index, 8));
+      if (!isNewTab) d.style.animation = 'none';
       d.setAttribute('role', 'tab');
       d.setAttribute('aria-selected', isActive ? 'true' : 'false');
       d.tabIndex = 0;
@@ -399,13 +408,15 @@ pub const CHROME_JS: &str = r#"
       });
       tabsBox.appendChild(d);
     });
+    knownTabIds = nextKnownTabIds;
+    lastTabsSignature = signature;
     applyIncognitoUI(activeIncognito);
     var activeTab = null;
     (data.tabs || []).forEach(function (t) {
       if (t.id === data.active) activeTab = t;
     });
     if (activeTab && activeTab.url && activeTab.url !== CONTENT_URL) setContentUrl(activeTab.url);
-    else refreshChromeLayout();
+    else scheduleChromeLayout();
     keepActiveTabVisible();
   };
 
@@ -417,7 +428,7 @@ pub const CHROME_JS: &str = r#"
     if (!strip.parentNode) root.appendChild(strip);
     applyChromeTheme(LIGHT ? 'light' : 'dark');
     post({ type: 'tabs_init' });
-    refreshChromeLayout();
+    scheduleChromeLayout();
   }
 
   function paletteForTheme(light) {
@@ -628,7 +639,7 @@ pub const CHROME_JS: &str = r#"
   function openSuggestion(item) {
     if (!item) return;
     suggestBox.style.display = 'none';
-    refreshChromeLayout();
+    scheduleChromeLayout();
     if (item.type === 'query') {
       if (SEARCH_ENGINE === 'google') {
         navigateTo('https://www.google.com/search?q=' + encodeURIComponent(item.title));
@@ -647,13 +658,13 @@ pub const CHROME_JS: &str = r#"
     clearTimeout(suggestTimer);
     clearTimeout(suggestHideTimer);
     var generation = ++suggestGeneration;
-    if (q.length < 2) { suggestBox.style.display = 'none'; refreshChromeLayout(); return; }
+    if (q.length < 2) { suggestBox.style.display = 'none'; scheduleChromeLayout(); return; }
     suggestTimer = setTimeout(function () {
       fetch(API + '/api/suggest?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (items) {
         if (generation !== suggestGeneration || q !== input.value.trim()) return;
         if (!Array.isArray(items)) return;
         suggestBox.innerHTML = '';
-        if (!items.length) { suggestBox.style.display = 'none'; refreshChromeLayout(); return; }
+        if (!items.length) { suggestBox.style.display = 'none'; scheduleChromeLayout(); return; }
         items.forEach(function (item) {
           if (!item || !item.title) return;
           var div = document.createElement('div');
@@ -665,14 +676,14 @@ pub const CHROME_JS: &str = r#"
           suggestBox.appendChild(div);
         });
         suggestBox.style.display = 'block';
-        refreshChromeLayout();
+        scheduleChromeLayout();
       }).catch(function () {});
     }, 200);
   });
   input.addEventListener('blur', function () {
     suggestGeneration++;
     clearTimeout(suggestHideTimer);
-    suggestHideTimer = setTimeout(function () { suggestBox.style.display = 'none'; refreshChromeLayout(); }, 150);
+    suggestHideTimer = setTimeout(function () { suggestBox.style.display = 'none'; scheduleChromeLayout(); }, 150);
   });
 
   function navigate() {
@@ -765,7 +776,7 @@ pub const CHROME_JS: &str = r#"
       if (p === 'left') suggestBox.style.left = 'calc(100% + 6px)';
       else suggestBox.style.right = 'calc(100% + 6px)';
     }
-    refreshChromeLayout();
+    scheduleChromeLayout();
   }
   applyToolbarPosition(TOOLBAR_POSITION);
   window.__ozvyxSetToolbarPosition = function (position) {
@@ -791,7 +802,7 @@ pub const CHROME_JS: &str = r#"
     ensureStyles();
     root.appendChild(bar);
     input.value = pageUrl();
-    refreshChromeLayout();
+    scheduleChromeLayout();
   }
 
   function focusAddress() {
@@ -873,7 +884,7 @@ pub const CHROME_JS: &str = r#"
   function mountChromeUi() {
     mountStrip();
     mountBar();
-    refreshChromeLayout();
+    scheduleChromeLayout();
   }
   [strip, bar, suggestBox].forEach(function (element) {
     element.addEventListener('animationend', scheduleChromeLayout);

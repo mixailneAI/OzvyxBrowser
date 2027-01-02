@@ -319,6 +319,7 @@ fn main() -> wry::Result<()> {
     let home_url = page_url("start.html");
     let search_url = page_url("search.html");
     let settings_url = page_url("settings.html");
+    let bookmarks_url = page_url("bookmarks.html");
     let chrome_url = page_url("chrome.html");
     let make_chrome_js =
         |chrome_ui: bool, show_strip: bool, show_toolbar: bool, incognito: bool| {
@@ -326,6 +327,7 @@ fn main() -> wry::Result<()> {
                 .replace("__HOME_URL__", &home_url)
                 .replace("__SEARCH_URL__", &search_url)
                 .replace("__SETTINGS_URL__", &settings_url)
+                .replace("__BOOKMARKS_URL__", &bookmarks_url)
                 .replace("__THEME__", &theme)
                 .replace("__ACCENT__", &accent)
                 .replace("__SEARCH_ENGINE__", &search_engine)
